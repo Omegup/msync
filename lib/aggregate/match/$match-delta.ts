@@ -6,11 +6,11 @@ import { $expr } from '../../predicate'
 import type { BA, Delta, Expr, RawStages } from '../../types'
 import { $match_ } from '../mongo-stages'
 import { concatStages } from '../prefix'
-import { $replaceWithDelta } from '../set/$set-delta'
+import { unsafe$replaceWithDelta } from '../set/$set-delta'
 
 export const $matchDelta = <T extends doc>(query: Expr<boolean, T>) =>
   concatStages<unknown, Delta<T>, Delta<T | null>, Delta<T>, unknown>(
-    $replaceWithDelta(ite(query, root<T>().expr(), nil)),
+    unsafe$replaceWithDelta(ite(query, root<T>().expr(), nil)),
     matchDelta(),
   )
 export const matchDelta = <D>() => {

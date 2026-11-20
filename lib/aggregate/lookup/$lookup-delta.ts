@@ -25,10 +25,10 @@ import type { BA, Before, Delta, Expr, RawStages, TStages, UBefore } from '../..
 import { set, to } from '../../update'
 import { literalsEqaul } from '../../utils/guard'
 import { map1 } from '../../utils/json'
-import { $set_, $simpleLookup_ } from '../mongo-stages'
+import { unsafe$set_, $simpleLookup_ } from '../mongo-stages'
 import { link } from '../prefix'
-import { $replaceWithEach, $replaceWithEach1 } from '../set/$replace-with-each'
-import { $replaceWithDelta } from '../set/$set-delta'
+import { unsafe$replaceWithEach, unsafe$replaceWithEach1 } from '../set/$replace-with-each'
+import { unsafe$replaceWithDelta } from '../set/$set-delta'
 import { $unwindDelta, type JoinId } from '../unwind'
 type s = string
 type Both<
@@ -79,10 +79,10 @@ export const $lookupDelta = <
     )
   return link<Delta<LE>>()
     .with<unknown, Delta<Rec<K1, LE>>>(
-      $replaceWithDelta<LE, Rec<K1, LE>>(field<RORec<K1, LE>, LE>(map1(k1, root<LE>().expr()))),
+      unsafe$replaceWithDelta<LE, Rec<K1, LE>>(field<RORec<K1, LE>, LE>(map1(k1, root<LE>().expr()))),
     )
     .with<unknown, Delta<Rec<K1, LE>> & ABIds>(
-      $set_<O, Delta<Rec<K1, LE>>, Delta<Rec<K1, LE>> & ABIds>(
+      unsafe$set_<O, Delta<Rec<K1, LE>>, Delta<Rec<K1, LE>> & ABIds>(
         set<ABIds>()({
           bId: ['bId', normForeignKey('before')],
           aId: ['aId', normForeignKey('after')],
@@ -122,7 +122,7 @@ export const $lookupDelta = <
       }),
     )
     .with<unknown, Delta<Rec<K1, LE> & Rec<K2, Arr<RE>>>>(
-      $replaceWithEach<Rec<K1, LE>, Rec<K1, LE> & Rec<K2, Arr<RE>>, Rec<'a' | 'b', Arr<BU>>>(
+      unsafe$replaceWithEach<Rec<K1, LE>, Rec<K1, LE> & Rec<K2, Arr<RE>>, Rec<'a' | 'b', Arr<BU>>>(
         <K extends BA>(
           f: K,
         ): Expr<
@@ -165,7 +165,7 @@ export const $lookupDelta = <
     )
     .with<unknown, Delta<Rec<K1, LE | N1> & Rec<K2, Arr<RE>>>>(
       includeNull1 === null
-        ? $replaceWithEach1<Rec<K1, LE> & Rec<K2, Arr<RE>>, Rec<K1, LE | N1> & Rec<K2, Arr<RE>>>(
+        ? unsafe$replaceWithEach1<Rec<K1, LE> & Rec<K2, Arr<RE>>, Rec<K1, LE | N1> & Rec<K2, Arr<RE>>>(
             <Part extends BA>(
               part: Part,
             ): Expr<

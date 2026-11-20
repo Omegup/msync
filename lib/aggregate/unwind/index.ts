@@ -4,9 +4,9 @@ import { field, fieldM } from '../../expression/concat'
 import { root, type Field } from '../../field'
 import type { Delta, DeltaStages } from '../../types'
 import { set, to } from '../../update'
-import { $set1, $unwind1 } from '../mongo-stages'
+import { $unwind1, unsafe$set1 } from '../mongo-stages'
 import { link } from '../prefix'
-import { $replaceWithDelta } from '../set/$set-delta'
+import { unsafe$replaceWithDelta } from '../set/$set-delta'
 import { $unwindDelta, joinIdOf } from './$unwind-delta'
 
 export { $unwindDelta, joinIdOf, type JoinId } from './$unwind-delta'
@@ -26,7 +26,7 @@ export const $unwind = <TT extends O, K extends s, U extends doc>(
   return {
     delta: link<Delta<T & Rec<K, Arr<U>>>>()
       .with<unknown, Delta<LR<T & Rec<K, Arr<U>>, Arr<U>>>>(
-        $replaceWithDelta(
+        unsafe$replaceWithDelta(
           field({
             _id: ['_id', root<T & Rec<K, Arr<U>>>().of('_id').expr()],
             left: ['left', root<T & Rec<K, Arr<U>>>().expr()],
@@ -42,7 +42,7 @@ export const $unwind = <TT extends O, K extends s, U extends doc>(
         ),
       )
       .with<unknown, Delta<T & Rec<K, U>>>(
-        $replaceWithDelta<LR<T & Rec<K, Arr<U>>, U>, T & Rec<K, U>>(
+        unsafe$replaceWithDelta<LR<T & Rec<K, Arr<U>>, U>, T & Rec<K, U>>(
           mergeObjects<T, Rec<K, U>, LR<T & Rec<K, Arr<U>>, U>>(
             root<LR<T & Rec<K, Arr<U>>, U>>().of('left').expr(),
             fieldM<RORec<K, 'key'> & RORec<'_id', 'id'>, RORec<'key', U> & RORec<'id', string>, LR<T & Rec<K, Arr<U>>, U>>(
@@ -59,7 +59,7 @@ export const $unwind = <TT extends O, K extends s, U extends doc>(
       link<App<F, T & Rec<K, Arr<U>>>>()
         .with<App<F, T>, App<F, D>>($unwind1<T, K, U>(k)(f))
         .with<App<F, T>, App<F, D>>(
-          $set1(
+          unsafe$set1(
             set<RORec<'_id', string>>()<D, D>({
               _id: [
                 '_id',

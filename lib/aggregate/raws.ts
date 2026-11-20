@@ -28,12 +28,27 @@ import { mapExactToObject, type ExactKeys } from '../utils/map-object'
 import { asStages } from './prefix'
 
 type s = string
+
+// Aggregation $set deep-merges a bare document into the current field.
+// $cond: [1, value, 0] stores that document as the new value.
+const replaceSetValue = (v: rawItem): rawItem => {
+  if (v === null || typeof v !== 'object' || Array.isArray(v) || v instanceof Date) return v
+  let only = ''
+  for (const key in v) {
+    if (only) return { $cond: [1, v, 0] }
+    only = key
+  }
+  if (only.startsWith('$')) return v
+  return { $cond: [1, v, 0] }
+}
+
 export const $match1 =
   <T extends O, C = unknown>(query?: Query<T, C>): FRawStages<T, T, T, C> =>
   f =>
     asStages(query ? [{ $match: query.raw(f<T>()) }] : [])
 
-export const $set1 =
+const unsafeSet1 =
+  (escape: (v: rawItem) => rawItem) =>
   <Q, T extends Q & O, V extends Q & O, C = unknown>(
     updater: Updater<T, T, V, C>,
   ): FRawStages<Q, T, V, C, 1> =>
@@ -46,12 +61,16 @@ export const $set1 =
               f<T>()
                 .of(k.slice(1) as keyof T)
                 .str(),
-              v.raw(f<T>()).get(),
+              escape(v.raw(f<T>()).get()),
             ]),
           ),
         ),
       },
     ])
+
+export const unsafe$set1 = unsafeSet1(id)
+export const $set1 = unsafeSet1(replaceSetValue)
+export type Set1 = typeof $set1
 
 export const $project1 = <T extends O, K extends StrKey<T>>(
   projection: ExactKeys<K>,

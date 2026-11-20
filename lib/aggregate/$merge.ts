@@ -31,7 +31,7 @@ import type {
 import { set, to } from '../update'
 import { id } from '../utils/json'
 import { mapExact, mapExactToObject, spread, type Exact, type MappedHKT } from '../utils/map-object'
-import { $replaceWith_, $set_ } from './mongo-stages'
+import { $replaceWith_, unsafe$set_ } from './mongo-stages'
 import { $merge_ } from './out'
 import { link } from './prefix'
 
@@ -216,7 +216,7 @@ const $mergeX = <
   const sss: RawStages<unknown, P, 'out'> = setDeleted
     ? link<P>()
         .with<O, Replace<P, IsDeleted>>(
-          $set_<O, P, Replace<P, IsDeleted>>(
+          unsafe$set_<O, P, Replace<P, IsDeleted>>(
             set<IsDeleted>()({
               deletedAt: ['deletedAt', to<P, Date>(now())],
             }),

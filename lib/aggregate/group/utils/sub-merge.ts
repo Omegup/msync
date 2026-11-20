@@ -22,7 +22,7 @@ import type { DeltaAccumulatorHKT, DeltaAccumulators } from '../../../types/accu
 import { set, subUpdater, to, type Get, type Updater, type UpdaterHKT } from '../../../update/updater'
 import { map1 } from '../../../utils/json'
 import { mapExact0, spread0, type MapO, type MappedHKT, type MergeHKT } from '../../../utils/map-object'
-import { $replaceWith_, $set_ } from '../../mongo-stages'
+import { $replaceWith_, unsafe$set_ } from '../../mongo-stages'
 import { $merge_ } from '../../out'
 import { link } from '../../prefix'
 
@@ -157,7 +157,7 @@ export const subMerge = <
     ),
   )
 
-  const mergeAggregates: RawStages<O, OldAndNew, OldAndNew<Replace<Out, V>>, New> = $set_<
+  const mergeAggregates: RawStages<O, OldAndNew, OldAndNew<Replace<Out, V>>, New> = unsafe$set_<
     O,
     OldAndNew,
     OldAndNew<Replace<Out, V>>,
@@ -253,7 +253,7 @@ export const subMerge = <
     )
     .with<O, OldAndNew<ReadyForExtra>>(mergeAggregates)
     .with<O, OldAndNew<ReadyForWhenMatched>>(
-      $set_<O, OldAndNew<ReadyForExtra>, OldAndNew<ReadyForWhenMatched>, New>(
+      unsafe$set_<O, OldAndNew<ReadyForExtra>, OldAndNew<ReadyForWhenMatched>, New>(
         set<Rec<'merged', ReadyForWhenMatched>>()({
           merged: ['merged', subUpdater(updater, root<OldAndNew<ReadyForExtra>>().of('merged'))],
         }),
@@ -261,13 +261,13 @@ export const subMerge = <
     )
     .with<O, In>(whenMatched).stages
 
-  const ready = $set_<O, V_Grp, ReadyForMerge>(
+  const ready = unsafe$set_<O, V_Grp, ReadyForMerge>(
     set<ReadyForMerge>()<V_Grp, V_Grp>(addExtraAndMerge),
   )
   const stages = link<V_Grp>().with<unknown, ReadyForMerge>(ready)
 
   if (out.whenNotMatched === 'insert') {
-    const insertMarker = $set_<O, ReadyForMerge, InsertReady>(
+    const insertMarker = unsafe$set_<O, ReadyForMerge, InsertReady>(
       set<ND>()<ReadyForMerge, ReadyForMerge>({
         deletedAt: [
           'deletedAt',
@@ -295,7 +295,7 @@ export const subMerge = <
   }
 
   if (out.whenNotMatched === 'discard') {
-    const discardMarker = $set_<O, ReadyForMerge, DiscardReady>(
+    const discardMarker = unsafe$set_<O, ReadyForMerge, DiscardReady>(
       set<IsDeleted>()<ReadyForMerge, ReadyForMerge>({
         deletedAt: [
           'deletedAt',

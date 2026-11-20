@@ -3,7 +3,7 @@ import { $ifNull, concat, val } from '../../expression'
 import { root, type Field } from '../../field'
 import type { Before, RawStages, TStages, UBefore } from '../../types'
 import { set, to } from '../../update'
-import { $replaceWith_, $set1, $simpleLookup1, $unwind1 } from '../mongo-stages'
+import { $replaceWith_, $simpleLookup1, $unwind1, unsafe$set1 } from '../mongo-stages'
 import { link } from '../prefix'
 import { type JoinId } from '../unwind'
 
@@ -56,7 +56,7 @@ export const $lookupRaw =
       .with<App<F, LE>, App<F, D>>(
         keepLeft
           ? link<App<F, D>>().stages
-          : $set1(
+          : unsafe$set1(
               set<RORec<'_id', s>>()<D, D>({
                 _id: ['_id', to($ifNull(composedId, left))],
               }),

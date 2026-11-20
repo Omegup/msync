@@ -8,9 +8,9 @@ import {
   $match1,
   $project1,
   $replaceWith1,
-  $set1,
   $simpleLookup1,
   $unwind1,
+  unsafe$set1,
 } from './raws'
 export * from './raws'
 
@@ -20,9 +20,9 @@ export const $match_ = <T extends O, C = unknown>(
   query?: Query<T, C>,
 ): RawStages<O<T>, T, T, C> => $match1(query)<IdHKT<O>>(root)
 
-export const $set_ = <Q, T extends Q & O, V extends Q & O, C = unknown>(
+export const unsafe$set_ = <Q, T extends Q & O, V extends Q & O, C = unknown>(
   updater: Updater<T, T, V, C>,
-): RawStages<O<Q>, T, V, C, 1> => $set1<Q, T, V, C>(updater)<IdHKT<O>>(root)
+): RawStages<O<Q>, T, V, C, 1> => unsafe$set1<Q, T, V, C>(updater)<IdHKT<O>>(root)
 
 export const $replaceWith_ = <T extends O, V extends O, C = unknown>(
   expr: Expr<V, T, C>,

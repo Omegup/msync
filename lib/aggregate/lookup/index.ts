@@ -23,7 +23,7 @@ import type {
   UBefore,
 } from '../../types/stream'
 import { concatStages, concatTStages, emptyDelta } from '../prefix'
-import { $replaceWithDelta } from '../set/$set-delta'
+import { unsafe$replaceWithDelta } from '../set/$set-delta'
 import { $lookupDelta } from './$lookup-delta'
 import { $lookupRaw } from './$lookup-raw'
 import { type JoinId } from '../unwind'
@@ -107,7 +107,7 @@ const join = <
         outerLeft,
       )
       const mergeForeignIntoDoc = concatStages(
-        $replaceWithDelta<Joined, LE & Rec<As, RE | Null>>(
+        unsafe$replaceWithDelta<Joined, LE & Rec<As, RE | Null>>(
           mergeObjects<LE, ID & Rec<As, RE | Null>, Joined>(
             root<Joined>().of('left').expr(),
             fieldM<RORec<As, 'a'> & RORec<'_id', 'b'>, { a: RE | Null; b: string }, Joined>(

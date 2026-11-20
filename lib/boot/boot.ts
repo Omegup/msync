@@ -17,7 +17,7 @@ import type {
 } from '../../types'
 import { uuid } from '../driver'
 import type { HKT, I } from '../../types/hkt'
-import { $match_, $replaceWith_, $set_ } from '../aggregate/mongo-stages'
+import { $match_, $replaceWith_, unsafe$set_ } from '../aggregate/mongo-stages'
 import { $merge_ } from '../aggregate/out'
 import { concatDelta, emptyDelta, link, pipe, type DeltaPipe } from '../aggregate/prefix'
 import { mergeObjects } from '../expression'
@@ -349,7 +349,7 @@ const executes = <
               input: link<UDelta<T> & Delta<T>>()
                 .with($match_(root<UDelta<T> & Delta<T>>().of('updated').has($eq<boolean>(true))))
                 .with<O, Delta<T>>(
-                  $set_<
+                  unsafe$set_<
                     O,
                     UDelta<T> & Delta<T>,
                     Replace<UDelta<T> & Delta<T>, Rec<'before', T | null>>

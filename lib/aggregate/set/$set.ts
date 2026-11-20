@@ -1,16 +1,17 @@
-import type { Exclude, O, Omit, ReplaceQ, StrKey } from '../../../types'
+import type { Exclude, IdHKT, O, Omit, ReplaceQ, StrKey } from '../../../types'
+import { root } from '../../field'
 import type { DeltaStages, Expr, LinStages } from '../../types'
 import { setQ, type Updater, type UpdaterQHKT } from '../../update/updater'
 import type { MapO } from '../../utils/map-object'
-import { $replaceWith1, $replaceWith_, $set1, $set_ } from '../mongo-stages'
+import { $replaceWith1, $replaceWith_, $set1 } from '../mongo-stages'
 import { $replaceWithDelta, $setDelta } from './$set-delta'
 
 const $setCore = <Q extends O, T extends Q, V extends Q, C = unknown>(
   updater: Updater<T, T, V, C>,
 ): DeltaStages<Q, T, V, C> & LinStages<Q, T, V, C> => ({
-  delta: $setDelta(updater),
+  delta: $setDelta(updater, $set1),
   raw: $set1<Q, T, V, C>(updater),
-  lin: $set_(updater),
+  lin: $set1<Q, T, V, C>(updater)<IdHKT<O>>(root),
 })
 
 type V<VV, Q> = Exclude<StrKey<VV>, StrKey<Q>>
