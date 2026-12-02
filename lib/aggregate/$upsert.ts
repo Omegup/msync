@@ -5,8 +5,8 @@ import { mergeObjects } from '../expression/array'
 import { field, mergeExpr, type ExprHKT, type ExprsExact } from '../expression/concat'
 import { eq, ite } from '../expression/logic'
 import { current, nil, val } from '../expression/val'
-import { root } from '../field'
-import type { DDel, Del, Delta, Expr, RawStages, StreamRunnerParam, TS } from '../types'
+import { ctx, root } from '../field'
+import type { DDel, Del, DeletedAt, Delta, Expr, RawStages, StreamRunnerParam, TS } from '../types'
 import { id } from '../utils/json'
 import { mapExact, mapExactToObject, type Exact, type MappedHKT } from '../utils/map-object'
 import { getSubsetMatchForExt, getWhenMatchedForMerge } from './$merge'
@@ -39,7 +39,7 @@ export const $insertX = <T extends doc, D extends O, EEE extends { [K in StrKey<
   const filter: {
     readonly [K in StrKey<E>]: Record<'$eq', E[K]>
   } = mapExactToObject<E, IdHKT, MappedHKT<E, EqHKT>>(ext, v => ({ $eq: v }))
-  const sameSubset = getSubsetMatchForExt<Out, Out, E>(ext)
+  const sameSubset = getSubsetMatchForExt<Out, E>(ext)
 
   return {
     teardown: c =>
@@ -71,7 +71,12 @@ export const $insertX = <T extends doc, D extends O, EEE extends { [K in StrKey<
             into: out,
             on: root<O<ID>>().of('_id'),
             stages: true,
-            whenMatched: getWhenMatchedForMerge<Out, Out, never>('insert', update, sameSubset),
+            whenMatched: getWhenMatchedForMerge<Out, Out, never>(
+              'insert',
+              update,
+              sameSubset,
+              ctx<O<DeletedAt>>()('new').of('deletedAt').expr(),
+            ),
             whenNotMatched: 'insert',
           }),
         ).stages

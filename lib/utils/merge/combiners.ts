@@ -15,10 +15,8 @@ export const firstWorksMerge = <Result, Info extends HasJob, Arr extends Iterato
   const iterator = () => {
     const results: {[K in keyof Arr]: IteratorResult<Result, Info>} = iters.map<Arr, IteratorResult<Result, Info>>(iter => iter())
    
-    type K = ArrK<Arr> 
-    const sources: PRRec<K, IteratorResult<Result, Info>> = Object.fromEntries(
-      results.map((result, index) => [String(index) as K, result]),
-    )
+    type K = ArrK<Arr>
+    const sources: PRRec<K, IteratorResult<Result, Info>> = { ...results }
     return mergeIterators<K, Result, Record<K, Info>>({
       sources,
       // interrupt: key => key !== '0',

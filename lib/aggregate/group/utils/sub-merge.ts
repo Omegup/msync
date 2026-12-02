@@ -234,10 +234,10 @@ export const subMerge = <
 
   type WhenMatched = RawStages<
     O,
-    Rec<'old' | 'merged', Out | ReadyForWhenMatched>,
-    In
+    Rec<'old', Out> & Rec<'merged', ReadyForWhenMatched>,
+    Out | ReadyForWhenMatched
   >
-  const whenMatched: WhenMatched = getWhenMatched<Out, Replace<V, Extra> & Model>(
+  const whenMatched: WhenMatched = getWhenMatched<Out, ReadyForWhenMatched>(
     out.whenNotMatched,
     null,
   )

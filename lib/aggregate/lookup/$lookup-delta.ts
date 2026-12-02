@@ -17,7 +17,6 @@ import type {
   notArr,
 } from '../../../types'
 import { field, mergeExpr } from '../../expression/concat'
-import { asExpr } from '../../expression/expr-base'
 import { $ifNull, eqTyped, ite } from '../../expression/logic'
 import { nil, val } from '../../expression/val'
 import { Field, root } from '../../field'
@@ -68,13 +67,13 @@ export const $lookupDelta = <
     .update(coll.collectionName + str(input) + str(exec))
     .digest('base64url')
 
-  type ABIds = Rec<'aId' | 'bId', S | Arr<S>>
+  type ABIds = Rec<'aId' | 'bId', S | Arr<S> | string>
   type In = Delta<Rec<K1, LE>>
   const normForeignKey = (f: BA) =>
     to(
-      $ifNull(
+      $ifNull<S | Arr<S> | string, In>(
         root<In>().of(f).of<Rec<K1, LE>, K1, null, 3>(k1).with(field1).expr(),
-        asExpr<S, unknown>(val(hash)),
+        val(hash),
       ),
     )
   return link<Delta<LE>>()
@@ -90,7 +89,7 @@ export const $lookupDelta = <
       ),
     )
     .with<unknown, Delta<Rec<K1, LE>> & Rec<'a', Arr<BU>> & ABIds>(
-      $simpleLookup_<Delta<Rec<K1, LE>> & ABIds, Before<RE>, RS, 'a', unknown, unknown, S | N>({
+      $simpleLookup_<Delta<Rec<K1, LE>> & ABIds, Before<RE>, RS, 'a', unknown, unknown, S | N | string>({
         coll,
         k: 'a',
         fields: {
@@ -109,7 +108,7 @@ export const $lookupDelta = <
         'b',
         unknown,
         unknown,
-        S | N
+        S | N | string
       >({
         coll,
         k: 'b' as const,

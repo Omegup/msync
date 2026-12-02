@@ -7,9 +7,9 @@ export const aggregate = <Result>(
   db: Db,
   streamName: string,
   input: <E>(
-    consume: <S, B>(value: {
+    consume: <S>(value: {
       coll: ReadonlyCollection<S>
-      input: RawStages<unknown, B, Result>
+      input: RawStages<unknown, S, Result>
     }) => E,
   ) => E,
   snapshot = true,
