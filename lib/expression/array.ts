@@ -1,4 +1,4 @@
-import type { App, Arr, HKT, KVEntry, N, O, RORec, Rec, notArr } from '../../types'
+import type { App, Arr, HKT, KVEntry, N, O, PRRec, RORec, Rec, notArr } from '../../types'
 import { ctx } from '../field'
 import type { Expr } from '../types'
 import { gte, add } from './arith'
@@ -113,6 +113,23 @@ export const $objectToArray = <T extends O, D, C>(expr: Expr<T, D, C>) =>
 
 export const $arrayToObject = <T, D, C>(expr: Expr<Arr<KVEntry<T>>, D, C>) =>
   asExpr<O<Partial<T>>, D, C>({
+    raw: f => asExprRaw({ $arrayToObject: expr.raw(f).get() }),
+  })
+
+export type RecEntry<K extends string, V> = Rec<'k', K> & Rec<'v', V>
+
+export const $emptyRecord = <K extends string, V, D = unknown, C = unknown>() =>
+  asExpr<O<PRRec<K, V>>, D, C>({
+    raw: () => asExprRaw({}),
+  })
+
+export const $recordToArray = <K extends string, V, D, C>(expr: Expr<O<PRRec<K, V>>, D, C>) =>
+  asExpr<Arr<RecEntry<K, V>>, D, C>({
+    raw: f => asExprRaw({ $objectToArray: expr.raw(f).get() }),
+  })
+
+export const $recordFromArray = <K extends string, V, D, C>(expr: Expr<Arr<RecEntry<K, V>>, D, C>) =>
+  asExpr<O<PRRec<K, V>>, D, C>({
     raw: f => asExprRaw({ $arrayToObject: expr.raw(f).get() }),
   })
 

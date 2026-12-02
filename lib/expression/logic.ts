@@ -1,4 +1,4 @@
-import type { App, HKT, O, RawObj, U, Undef, jsonItem, rawItem } from '../../types'
+import type { App, HKT, O, PRRec, RawObj, U, Undef, jsonItem, rawItem } from '../../types'
 import type { Field } from '../field'
 import type { BoolExpr, Expr } from '../types'
 import { safeNarrow } from '../utils/json'
@@ -145,6 +145,23 @@ export const setField = <K extends string, T, V, D, C>({
           field: field.raw(f).get(),
           input: input.raw(f).get(),
           value: value.raw(f).get(),
+        },
+      }),
+  })
+
+export const unsetField = <K extends string, V, T extends PRRec<K, unknown>, D, C>({
+  field,
+  input,
+}: {
+  field: Expr<K, D, C>
+  input: Expr<Omit<T, K> & PRRec<K, V>, D, C>
+}) =>
+  asExpr<T, D, C>({
+    raw: f =>
+      asExprRaw({
+        $unsetField: {
+          field: field.raw(f).get(),
+          input: input.raw(f).get(),
         },
       }),
   })

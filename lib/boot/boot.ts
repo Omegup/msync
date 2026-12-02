@@ -1,6 +1,5 @@
 import crypto from 'crypto'
 import type {
-  Collection,
   Dict,
   Document,
   N,
@@ -8,7 +7,6 @@ import type {
   O2,
   O3,
   Rec,
-  Replace,
   RORec,
   StrKey,
   Timestamp,
@@ -17,7 +15,7 @@ import type {
 } from '../../types'
 import { uuid } from '../driver'
 import type { HKT, I } from '../../types/hkt'
-import { $match_, $replaceWith_, unsafe$set_ } from '../aggregate/mongo-stages'
+import { $match_, $replaceWith_ } from '../aggregate/mongo-stages'
 import { $merge_ } from '../aggregate/out'
 import { concatDelta, emptyDelta, link, pipe, type DeltaPipe } from '../aggregate/prefix'
 import { mergeObjects } from '../expression'
@@ -33,6 +31,7 @@ import type {
   Actions,
   After,
   D,
+  DeletedFlags,
   Delta,
   DeltaStages,
   Model,
@@ -50,8 +49,6 @@ import { makeWatchStream } from '../watch'
 import type { Allowed, AllowedPick, Last, Teardown, TsData } from './boot-utils'
 import { actions } from './boot-utils'
 import { getFirstStages } from './first-stages'
-import { set, to } from '../update'
-import type { Get } from '../update/updater'
 
 export const streamNames: Dict<string> = {}
 const executes = <
@@ -344,34 +341,20 @@ const executes = <
           db,
           streamName,
           c =>
-            c<UDelta<T>, UDelta<T> & Delta<T>>({
-              coll: snapshotCollection as Collection<UDelta<T> & Delta<T>>,
-              input: link<UDelta<T> & Delta<T>>()
-                .with($match_(root<UDelta<T> & Delta<T>>().of('updated').has($eq<boolean>(true))))
+            c<UDelta<T>>({
+              coll: snapshotCollection,
+              input: link<UDelta<T>>()
+                .with($match_(root<UDelta<T>>().of('updated').has($eq<boolean>(true))))
                 .with<O, Delta<T>>(
-                  unsafe$set_<
-                    O,
-                    UDelta<T> & Delta<T>,
-                    Replace<UDelta<T> & Delta<T>, Rec<'before', T | null>>
-                  >(
-                    set<RORec<'before', T | null>>()<UDelta<T> & Delta<T>, UDelta<T> & Delta<T>>({
-                      before: [
-                        'before',
-                        to<
-                          UDelta<T> & Delta<T>,
-                          T | null,
-                          unknown,
-                          Get<UDelta<T> & Delta<T>, 'before'>
-                        >($ifNull(root<UDelta<T> & Delta<T>>().of('before').expr(), nil)),
-                      ],
-                    }),
-                  ) as RawStages<
-                    O,
-                    UDelta<T> & Delta<T>,
-                    Delta<T>,
-                    unknown,
-                    1
-                  >,
+                  $replaceWith_<UDelta<T>, UDelta<T> & Rec<'before', T | null> & Rec<'deleted', DeletedFlags>>(
+                    mergeObjects<UDelta<T>, Rec<'before', T | null> & Rec<'deleted', DeletedFlags>, UDelta<T>>(
+                      root<UDelta<T>>().expr(),
+                      field<RORec<'before', T | null> & RORec<'deleted', DeletedFlags>, UDelta<T>>({
+                        before: ['before', $ifNull(root<UDelta<T>>().of('before').expr(), nil)],
+                        deleted: ['deleted', field<DeletedFlags, UDelta<T>>({ before: ['before', nil], after: ['after', nil] })],
+                      }),
+                    ),
+                  ),
                 )
                 .with(input.delta)
                 .with(stages).stages,

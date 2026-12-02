@@ -10,7 +10,7 @@ import type {
   RWCollection,
   WriteonlyCollection,
 } from '../../types'
-import type { doc, ID, N, O, rawItem, Rec, Replace, RORec, StrKey } from '../../types/json'
+import type { doc, ID, N, O, PRRec, rawItem, Rec, Replace, RORec, StrKey } from '../../types/json'
 import { mergeObjects, ne, notNull, now, or } from '../expression'
 import { field, type ExprHKT, type ExprsExact } from '../expression/concat'
 import { $ifNull, and, eq, eqTyped, ite, sub } from '../expression/logic'
@@ -47,6 +47,8 @@ type TakeDoc<V, E = ID, KK extends StrKey<V> = StrKey<V>> = OPick<V, Allowed<KK>
 type ND = { readonly deletedAt?: null }
 
 type SafeE<E> = Omit<E, `$${string}` | keyof ID>
+/** Target docs may carry the subset markers; docs outside the subset can hold anything there. */
+type ExtKeys<EEE> = PRRec<StrKey<Omit<SafeE<EEE>, keyof (ND & TS)>>>
 
 type Args<P, Out> = [added: Expr<P, unknown, { new: P }>, old: Expr<Out, Out>]
 type Result<P> = Expr<P, unknown, { new: P }>
@@ -56,24 +58,18 @@ type UpdateF<P, Out> = <K extends keyof IsDeleted>(
 ) => Result<Replace<P, RORec<K, Date>>>
 
 export const getSubsetMatchForExt = <
-  Out extends Model,
-  P extends O & ID & TS,
+  Out extends Model & PRRec<StrKey<E>>,
   E extends Record<keyof E, rawItem>,
 >(
   ext: Exact<E, IdHKT>,
-): null | Expr<boolean, Rec<'old' | 'merged', Out | Replace<Out, P>>> => {
-  type OldAndMerged = Rec<'old' | 'merged', Out | Replace<Out, P>>
+): null | Expr<boolean, Rec<'old', Out>> => {
+  type OldAndMerged = Rec<'old', Out>
   const extObj: Record<StrKey<E>, Expr<boolean, OldAndMerged>> = mapExactToObject<
     E,
     IdHKT,
     ConstHKT<Expr<boolean, OldAndMerged>>
   >(ext, (v, k) => {
-    return eq<unknown, OldAndMerged>(
-      root<OldAndMerged>()
-        .of('old')
-        .of(k as never)
-        .expr() as Expr<unknown, OldAndMerged>,
-    )(val(v))
+    return eq<unknown, OldAndMerged>(root<OldAndMerged>().of('old').of(k).expr())(val(v))
   })
   const checks = Object.values<Expr<boolean, OldAndMerged>>(extObj)
   return checks.length ? (checks.length === 1 ? checks[0]! : and(...checks)) : null
@@ -86,20 +82,17 @@ export const getWhenMatchedForMerge = <
 >(
   whenNotMatched: 'discard' | 'fail' | 'insert',
   update: Update<Replace<P, RORec<K, Date>>, Out>,
-  canWrite: Expr<boolean, Rec<'old' | 'merged', Out | Replace<Out, P>>> | null,
+  canWrite: Expr<boolean, Rec<'old', Out>> | null,
+  previousDeletedAt: Expr<Date | N, Out, RORec<'new', Replace<P, RORec<K, Date>>>>,
 ): RawStages<O, Out, Out | Replace<Out, P>, RORec<'new', Replace<P, RORec<K, Date>>>> => {
   const orNull = <T, C>(e: Expr<Date | N, T, C>) =>
     whenNotMatched === 'discard' ? $ifNull(e, nil) : e
   type PP = Replace<P, RORec<K, Date>>
 
   type Merged = Replace<Out, P>
-  type OldAndMerged = Rec<'old' | 'merged', Out | Merged>
+  type OldAndMerged = Rec<'old', Out> & Rec<'merged', Merged>
 
-  const newOrOld: Field<O<DeletedAt>, O<DeletedAt>, RORec<'new', O<DeletedAt>>> = whenNotMatched ===
-  'insert'
-    ? ctx<O<DeletedAt>>()('new')
-    : root<O<DeletedAt>>()
-  const deletedAt = orNull(newOrOld.of('deletedAt').expr()) as Expr<Date | N, Out, { new: PP }>
+  const deletedAt = orNull(previousDeletedAt)
   const merged = mergeObjects<Out, PP | O<DeletedAt>, Out, { new: PP }>(
     root<Out>().expr(),
     update(ctx<PP>()('new').expr(), root<Out>().expr()),
@@ -116,19 +109,18 @@ export const getWhenMatchedForMerge = <
         }),
       ),
     )
-    .with(getWhenMatched<Out, P>(whenNotMatched, canWrite)).stages
+    .with(getWhenMatched<Out, Merged>(whenNotMatched, canWrite)).stages
 }
-export const getWhenMatched = <Out extends Model, P extends O & ID & TS>(
+export const getWhenMatched = <Out extends Model, Merged extends O & TS>(
   whenNotMatched: 'discard' | 'fail' | 'insert',
-  canWrite: Expr<boolean, Rec<'old' | 'merged', Out | Replace<Out, P>>> | null,
-): RawStages<O, Rec<'old' | 'merged', Out | Replace<Out, P>>, Out | Replace<Out, P>> => {
+  canWrite: Expr<boolean, Rec<'old', Out> & Rec<'merged', Merged>> | null,
+): RawStages<O, Rec<'old', Out> & Rec<'merged', Merged>, Out | Merged> => {
   const orNull = <T, C>(e: Expr<Date | N, T, C>) =>
     whenNotMatched === 'discard' ? $ifNull(e, nil) : e
 
-  type Merged = Replace<Out, P>
-  type OldAndMerged = Rec<'old' | 'merged', Out | Merged>
-  const preMergeOld: Expr<Out | Merged, OldAndMerged> = mergeObjects<
-    Out | Merged,
+  type OldAndMerged = Rec<'old', Out> & Rec<'merged', Merged>
+  const preMergeOld: Expr<Out, OldAndMerged> = mergeObjects<
+    Out,
     O<DeletedAt>,
     OldAndMerged
   >(
@@ -145,8 +137,12 @@ export const getWhenMatched = <Out extends Model, P extends O & ID & TS>(
     : diff
 
   return link<OldAndMerged>().with(
-    $replaceWith_<OldAndMerged, Out | Replace<Out, P>>(
-      ite(useNew, root<OldAndMerged>().of('merged').expr(), root<OldAndMerged>().of('old').expr()),
+    $replaceWith_<OldAndMerged, Out | Merged>(
+      ite<Out | Merged, OldAndMerged>(
+        useNew,
+        root<OldAndMerged>().of('merged').expr(),
+        root<OldAndMerged>().of('old').expr(),
+      ),
     ),
   ).stages
 }
@@ -167,10 +163,10 @@ type MergeUpdate<V, Out> = UpdateF<
 
 const $mergeX = <
   V extends O,
-  Out extends Model,
+  Out extends Model & ExtKeys<EEE>,
   Source extends O,
   SourcePart extends doc,
-  EEE extends { [K in StrKey<EEE>]: rawItem },
+  EEE extends { [K in keyof EEE]: rawItem },
   Intermediate extends O = Source,
 >(
   out: MergeCollection<V, Out>,
@@ -200,7 +196,7 @@ const $mergeX = <
   const filter: {
     readonly [K in StrKey<E>]: Record<'$eq', E[K]>
   } = mapExactToObject<E, IdHKT, MappedHKT<E, EqHKT>>(ext, v => ({ $eq: v }))
-  const sameSubset = getSubsetMatchForExt<Out, P, E>(ext)
+  const sameSubset = getSubsetMatchForExt<Out, E>(ext)
 
   const setDeleted = out.whenNotMatched === 'discard'
 
@@ -232,6 +228,7 @@ const $mergeX = <
               out.whenNotMatched,
               update,
               sameSubset,
+              root<Out>().of<DeletedAt, 'deletedAt'>('deletedAt').expr(),
             ),
           }),
         ).stages
@@ -245,6 +242,7 @@ const $mergeX = <
             out.whenNotMatched,
             update,
             sameSubset,
+            root<Out>().of<DeletedAt, 'deletedAt'>('deletedAt').expr(),
           ),
         }),
       ).stages
@@ -257,7 +255,7 @@ const $mergeX = <
       [
         {
           $unset: Object.keys(
-            mapExactToObject<TakeDoc<V, unknown>, IdHKT, ConstHKT<1>>(keys, () => 1),
+            mapExactToObject<TakeDoc<V, unknown>, ExprHKT<SourcePart>, ConstHKT<1>>(keys, () => 1),
           ),
         },
       ],
@@ -275,7 +273,7 @@ export const $mergeId =
   <V extends O>() =>
   <
     SourcePart extends doc,
-    Out extends Model,
+    Out extends Model & ExtKeys<EEE>,
     E = unknown,
     EEE extends { [K in keyof EEE]: rawItem } = {},
   >(
@@ -309,7 +307,7 @@ export const $mergeId =
           ),
           field<RORec<K, N> & ID & TS, OutInput<T, null>>(
             spread<RORec<K, N>, ID & TS, ExprHKT<OutInput<T, null>>>(
-              mapExact<OPick<V, Allowed<KK>>, IdHKT, ConstHKT<Expr<null, unknown>>>(
+              mapExact<OPick<V, Allowed<KK>>, ExprHKT<SourcePart>, ConstHKT<Expr<null, unknown>>>(
                 keys,
                 () => nil,
               ),
@@ -329,7 +327,7 @@ export const $mergeId =
 
 export const $simpleMergePart =
   <V extends O>() =>
-  <Source extends doc, Out extends Model, EEE extends { [K in StrKey<EEE>]: rawItem }>(
+  <Source extends doc, Out extends Model & ExtKeys<EEE>, EEE extends { [K in keyof EEE]: rawItem }>(
     out: MergeCollection<V, Out>,
     keys: ExprsExact<TakeDoc<V, unknown>, Source>,
     ext: Exact<Omit<SafeE<EEE>, keyof (ND & TS)>, IdHKT>,
@@ -349,7 +347,7 @@ export const $simpleMerge =
 
 export const $mergePart =
   <V extends O>() =>
-  <Out extends Model, SourcePart extends doc, EEE extends { [K in keyof EEE]: rawItem }>(
+  <Out extends Model & ExtKeys<EEE>, SourcePart extends doc, EEE extends { [K in keyof EEE]: rawItem }>(
     out: RWCollection<Out | Replace<Out, Patch<V>>, Out>,
     keys: ExprsExact<TakeDoc<V, unknown>, SourcePart>,
     ext: Exact<Omit<SafeE<EEE>, keyof (ND & TS)>, IdHKT>,

@@ -183,7 +183,7 @@ export const fieldF =
       ? asExpr<O<{ [K in keyof T]: App<F, T[K]> }>, D, C>({
           raw: f =>
             asExprRaw(
-              mapExactToObject<T, ExprHKT<D, C>, ConstHKT<rawItem>>(exprs, e => e.raw(f).get()),
+              mapExactToObject<T, ExprHKT<D, C, F>, ConstHKT<rawItem>>(exprs, e => e.raw(f).get()),
             ),
         })
       : asExpr<O<{ [K in keyof T]: App<F, T[K]> }>, D, C>(

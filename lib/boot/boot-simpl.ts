@@ -191,7 +191,7 @@ const executes = <
       // const currTime = await getCurrentTimestamp(db)
       const nextRes = stream.tryNext()
       const aggResult = await aggregate<Result2>(db, streamName, c =>
-        c<V | Del, V | Del>({
+        c<V | Del>({
           coll: collection,
           input: raw,
         }),

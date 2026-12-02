@@ -104,3 +104,21 @@ export const spread0 = <
     V & Omit<T, No> & Pick<E, symbol & keyof E>,
     MergeHKT<T, V, F1, F2, No>
   >
+
+export const omitExact = <T, F extends HKT<T[StrKey<T>]>, X extends PropertyKey>(
+  x: Exact<T, F>,
+  isKept: (k: StrKey<T>) => k is StrKey<Omit<T, X>>,
+): Exact<Omit<T, X>, F> => {
+  type Kept = StrKey<Omit<T, X>>
+  type All = MapOPart<T, MappedHKT<T, F>>
+  type Out = MapKPart1<Omit<T, X>, WithKey1<Kept, MappedHKT<Omit<T, X>, F>>>
+  const matching = <A extends Dict<{ 0: unknown }>, B extends A>(e: readonly Entry<A>[]) =>
+    e.filter((x): x is Entry<B> => x[0] === x[1][0])
+  const keeping = <A, K extends keyof A, KK extends K>(
+    e: readonly Entry<A, K>[],
+    keep: (k: string & K) => k is string & KK,
+  ) => e.filter((x): x is Entry<A, KK> => keep(x[0]))
+  const kept = keeping<All, StrKey<T>, Kept>(matching<Exact<T, F>, All>(Object.entries(x)), isKept)
+  const out: Out = Object.fromEntries<Out, 0>(kept.map<Kept, All, Out, 2>(([k, v]) => [k, v]))
+  return out
+}
