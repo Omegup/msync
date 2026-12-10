@@ -426,7 +426,7 @@ const joinMany = <
     mergeObjects<ID & Rec<K1, A>, Rec<K2, B>, D>(
       mergeObjects<ID, Rec<K1, A>, D>(
         field<RORec<'_id', s>, D>({ _id: ['_id', id<D>()] }),
-        field<RORec<K1, A>, D>(map1(k1, a)),
+        field<RORec<K1, A>, D>(map1(k1, $ifNull<A, D>(a, nil))),
       ),
       field<RORec<K2, B>, D>(map1(k2, b)),
     )
