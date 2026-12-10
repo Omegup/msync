@@ -1,5 +1,4 @@
 import type { App, Arr, AsLiteral, doc, HKT, O, Omit, Rec, RORec } from '../../../types'
-import { $ifNull, nil } from '../../expression';
 import { mergeObjects } from '../../expression/array'
 import { field, fieldM } from '../../expression/concat'
 import { root, type Field } from '../../field'
@@ -48,10 +47,7 @@ export const $unwind = <TT extends O, K extends s, U extends doc>(
             root<LR<T & Rec<K, Arr<U>>, U>>().of('left').expr(),
             fieldM<RORec<K, 'key'> & RORec<'_id', 'id'>, RORec<'key', U> & RORec<'id', string>, LR<T & Rec<K, Arr<U>>, U>>(
               {
-                key: $ifNull<U, LR<T & Rec<K, Arr<U>>, U>>(
-                  root<LR<T & Rec<K, Arr<U>>, U>>().of('right').expr(),
-                  nil
-                ),
+                key: root<LR<T & Rec<K, Arr<U>>, U>>().of('right').expr(),
                 id: root<LR<T & Rec<K, Arr<U>>, U>>().of('_id').expr(),
               },
               dict,

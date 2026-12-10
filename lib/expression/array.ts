@@ -83,7 +83,7 @@ export const $setUnion = <T, D, C>(...exprs: Expr<Arr<T>, D, C>[]) =>
   })
 
 export const first = <T, D, C>(expr: Expr<Arr<T>, D, C>) =>
-  asExpr<T | null, D, C>({
+  asExpr<T | N, D, C>({
     raw: f => asExprRaw({ $first: expr.raw(f).get() }),
   })
 export const firstSure = first as <T, D, C>(expr: Expr<Arr<T>, D, C>) => Expr<T, D, C>

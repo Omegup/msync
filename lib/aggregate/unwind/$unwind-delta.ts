@@ -239,7 +239,7 @@ const slotsMany = <
       before: ['before', valueOf('b')],
       after: [
         'after',
-        first<U | Pad, unknown, RORec<'b', Keyed<U | Pad>> & Vars>(
+        $ifNull(first<U | Pad, unknown, RORec<'b', Keyed<U | Pad>> & Vars>(
           $map0<'a', Keyed<U | Pad>, U | Pad, unknown, RORec<'b', Keyed<U | Pad>> & Vars>({
             input: filter<Keyed<U | Pad>, unknown, 'a', RORec<'b', Keyed<U | Pad>> & Vars>({
               expr: bound('afterK'),
@@ -250,7 +250,7 @@ const slotsMany = <
             as: 'a',
             expr: valueOf('a'),
           }),
-        ),
+        ), nil),
       ],
     }),
   })
