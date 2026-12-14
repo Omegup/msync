@@ -7,13 +7,16 @@ import { root } from '../../../field'
 import type { After, Deleted, DeletedFlags, Delta, Expr, Part as AccPart, RawStages, GroupOps, GroupOpHKT } from '../../../types'
 import type {
   Accumulator,
-  DeltaAccumulatorHKT,
   DeltaAccumulators,
+  DeltaAccumulatorsX,
+  DeltaAccumulatorsXHKT,
+  DeltaAccumulatorXHKT,
+  GVal,
   FieldMerge,
   Merges,
 } from '../../../types/accumulator'
 import type { HKT, I, StrKey } from '../../../../types'
-import { mapExact0, mapExactToObject0 } from '../../../utils/map-object'
+import { mapExact0, mapExactToObject0, mergeExists, type MapK, type MapKFHKT } from '../../../utils/map-object'
 import { $group_, $replaceWith_, $unwind_ } from '../../mongo-stages'
 import { link } from '../../prefix'
 
@@ -101,10 +104,18 @@ const groupDoc = <D, Grp, S extends object>(
     field<S, D>(fields),
   )
 
+type Same<V extends O> = Omit<V, never>
+
 /** One shared-key $group over parts, then each field's map to the stored value. */
-export const subGroup = <T extends O, Grp, V extends O, G extends object = V, Val extends object = V>(
+export const subGroup = <
+  T extends O,
+  Grp,
+  V extends O,
+  G extends Record<StrKey<V>, unknown>,
+  Val extends Record<StrKey<V>, unknown>,
+>(
   id: Expr<Grp, T>,
-  args: DeltaAccumulators<T, V, G, Val>,
+  args: DeltaAccumulatorsX<T, StrKey<V>, Same<V>, G, Val>,
 ): RawStages<unknown, Delta<T>, Rec<'_id', Grp> & V> => {
   type Part = AccPart<T>
   type Grouped = O<{ [K in keyof V & string]: G[K & keyof G] }>
@@ -115,15 +126,15 @@ export const subGroup = <T extends O, Grp, V extends O, G extends object = V, Va
   const groupedFields = root<Grouped>()
   const grouped = $group_<Grouped>()(
     groupId,
-    mapExact0<V, DeltaAccumulatorHKT<T, V, G, Val>, GroupAccHKT<Part, V, G>>(args, d =>
+    mapExact0<V, DeltaAccumulatorsXHKT<T, StrKey<V>, Same<V>, G, Val>, GroupAccHKT<Part, V, G>>(args, d =>
       d.group(d.value),
     ),
   )
-  const maps = mapExactToObject0<V, DeltaAccumulatorHKT<T, V, G, Val>, MapFnHKT<V, G>>(
+  const maps = mapExactToObject0<V, DeltaAccumulatorsXHKT<T, StrKey<V>, Same<V>, G, Val>, MapFnHKT<V, G>>(
     args,
     d => d.map,
   )
-  const stored = mapExact0<V, DeltaAccumulatorHKT<T, V, G, Val>, StoredExprHKT<Row, V>>(
+  const stored = mapExact0<V, DeltaAccumulatorsXHKT<T, StrKey<V>, Same<V>, G, Val>, StoredExprHKT<Row, V>>(
     args,
     (_d, k) => maps[k](groupedFields.of(k).expr()),
   )
@@ -137,7 +148,30 @@ export const subGroup = <T extends O, Grp, V extends O, G extends object = V, Va
     ).stages
 }
 
-export const mergesOf = <V extends O, G extends object = V, Val extends object = V>(
+export const mergesOf = <V extends O, G extends object, Val extends object>(
   args: GroupOps<V, G, Val>,
 ): Merges<O<V>> =>
   mapExact0<V, GroupOpHKT<V, G, Val>, MergeFnHKT<V>>(args, d => d.merge)
+
+/** Hidden `G` / `Val` records of an opened legacy bag. */
+type Hidden<K extends string, X extends { readonly [P in K]: GVal }, H extends 'g' | 'val'> = {
+  readonly [P in K]: X[P][H]
+}
+
+/**
+ * Legacy (packed) bag -> unpacked: opens every field's hidden `G` / `Val` at once,
+ * then `use` gets the `DeltaAccumulatorsX` bag with those `G` / `Val` records.
+ */
+export const openDelta =
+  <T extends O, V extends O>(args: DeltaAccumulators<T, V>) =>
+  <R>(use: <G extends Record<StrKey<V>, unknown>, Val extends Record<StrKey<V>, unknown>>(
+      bag: DeltaAccumulatorsX<T, StrKey<V>, Same<V>, G, Val>,
+    ) => R,
+  ): R => {
+    type K = StrKey<V>
+    type Dom = { readonly [P in K]: GVal }
+    return mergeExists<K, Dom, { readonly [P in K]: DeltaAccumulatorXHKT<T, V[P]> }>(args)(
+      <X extends Dom>(bag: MapK<K, MapKFHKT<K, X, { readonly [P in K]: DeltaAccumulatorXHKT<T, V[P]> }>>) =>
+        use<Hidden<K, X, 'g'>, Hidden<K, X, 'val'>>(bag),
+    )
+  }

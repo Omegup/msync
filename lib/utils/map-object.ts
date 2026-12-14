@@ -11,15 +11,13 @@ type s = string
 
 export type ExactKeys<K extends string> = Exact<RORec<K, 1>, IdHKT>
 
-export type MapO<T, F extends HKT<K>, K extends StrKey<T> = StrKey<T>> = MapK<K, F>
-
-export type MapK<K extends s, F extends HKT<K>> = MapKPart<K, F> & {
+export type MapO<T, F extends HKT<K>, K extends StrKey<T> = StrKey<T>> = MapOPart<T, F, K> & {
   readonly [P: string]: readonly [K, unknown]
 }
 
-export type MapOPart<T, F extends HKT<K>, K extends keyof T = StrKey<T>> = MapKPart<K, F>
-export type MapKPart<K extends PropertyKey, F extends HKT<K>> = {
-  readonly [P in K]: readonly [P, App<F, P>]
+export type MapK<K extends s, F extends HKT<K>> = MapO<RORec<K>, F>
+export type MapOPart<T, F extends HKT<K>, K extends keyof T = StrKey<T>> = {
+  readonly [P in K]: readonly [P, App<F, P & string>]
 }
 export type MapKPart1<T, F extends HKT<K>, K extends StrKey<T> = StrKey<T>> = {
   readonly [P in K]: App<F, P>
@@ -140,12 +138,12 @@ export const omitExact = <T, F extends HKT<T[StrKey<T>]>, X extends PropertyKey>
   return out
 }
 
-type Exist<Dom, F extends HKT<Dom>> = <R>(consume: <X extends Dom>(x: App<F, X>) => R) => R
+export type Exist<Dom, F extends HKT<Dom>> = <R>(consume: <X extends Dom>(x: App<F, X>) => R) => R
 interface ExistHKT<K extends s, Dom extends Record<K, unknown>, F extends { [P in K]: HKT<Dom[P]> }>
   extends HKT<K> {
   readonly out: Exist<Dom[I<K, this>], F[I<K, this>]>
 }
-interface MapKFHKT<K extends s, X extends Record<K, unknown>, F extends { [P in K]: HKT<X[P]> }>
+export interface MapKFHKT<K extends s, X extends Record<K, unknown>, F extends { [P in K]: HKT<X[P]> }>
   extends HKT<K> {
   readonly out: App<F[I<K, this>], X[I<K, this>]>
 }

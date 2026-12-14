@@ -1,9 +1,9 @@
 import type { Exclude, Omit } from '../../../types'
-import type { AsLiteral, O, Rec, doc, notArr } from '../../../types/json'
+import type { AsLiteral, O, Rec, StrKey, doc, notArr } from '../../../types/json'
 import type { ExprsExact } from '../../expression/concat'
-import type { Delta, DeltaAccumulators, Expr, StreamRunnerParam, TS } from '../../types'
+import type { Delta, DeltaAccumulators, DeltaAccumulatorsX, Expr, StreamRunnerParam, TS } from '../../types'
 import { finish } from './chain'
-import { mergesOf, subGroup } from './utils/sub-group'
+import { mergesOf, openDelta, subGroup } from './utils/sub-group'
 import { type Extra, type Loose, type Reserved, type SubMergeOut, type V_Grp } from './utils/sub-merge'
 
 type Denied<GID = never> = Reserved | GID
@@ -41,13 +41,21 @@ export const $groupMerge = <
   extra: ExprsExact<Extra<EE, V, GG>, V_Grp<V, GG, Grp>>,
   idPrefix = '',
 ): StreamRunnerParam<Delta<T>, 'out'> =>
-  finish(
-    subGroup<T, Grp, O & Omit<V, Denied<GI<GG>>>>(id, args),
-    mergesOf<O & Omit<V, Denied<GI<GG>>>>(args),
-    out,
-    gid,
-    extra,
-    idPrefix,
+  openDelta<T, O & Omit<V, Denied<GI<GG>>>>(args)(
+    <
+      G extends Record<StrKey<O & Omit<V, Denied<GI<GG>>>>, unknown>,
+      Val extends Record<StrKey<O & Omit<V, Denied<GI<GG>>>>, unknown>,
+    >(
+      opened: DeltaAccumulatorsX<T, StrKey<O & Omit<V, Denied<GI<GG>>>>, O & Omit<V, Denied<GI<GG>>>, G, Val>,
+    ) =>
+      finish(
+        subGroup<T, Grp, O & Omit<V, Denied<GI<GG>>>, G, Val>(id, opened),
+        mergesOf<O & Omit<V, Denied<GI<GG>>>, G, Val>(opened),
+        out,
+        gid,
+        extra,
+        idPrefix,
+      ),
   )
 
 export type GroupIdCollection<

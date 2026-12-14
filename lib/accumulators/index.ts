@@ -1,4 +1,4 @@
-import type { Arr, AsLiteral, HKT, N, O, PRRec, RawObj, Rec, RORec, Replace, notArr } from '../../types'
+import type { App, Arr, AsLiteral, HKT, N, O, PRRec, RawObj, Rec, RORec, Replace, notArr } from '../../types'
 import { add, subtract } from '../expression/arith'
 import {
   $emptyRecord,
@@ -34,7 +34,10 @@ import type {
   BoundOp,
   Delta,
   DeltaAccumulator,
+  DeltaAccumulatorX,
+  DeltaAccumulatorXHKT,
   Expr,
+  GVal,
   GroupOp,
   MergeOp,
   Part,
@@ -52,6 +55,19 @@ const asAccumulator = <T, V, C = unknown>(x: RawObj) => x as AccumulatorRaw<T, V
 const $sum_ = <D extends O>(expr: Expr<number | N, D>): Accumulator<D, number> => ({
   raw: f => asAccumulator({ $sum: expr.raw(f).get() }),
 })
+/**
+ * Unpacked `DeltaAccumulatorX` (chain API, exposes `G` / `Val`) that is also the packed
+ * `DeltaAccumulator` (legacy API, `G` / `Val` hidden): one value, both APIs.
+ */
+export type DeltaAcc<Doc, T, G, Val> = DeltaAccumulatorX<Doc, T, G, Val> & DeltaAccumulator<Doc, T>
+
+const delta = <Doc, T, G, Val>(x: DeltaAccumulatorX<Doc, T, G, Val>): DeltaAcc<Doc, T, G, Val> =>
+  Object.assign(
+    <R>(consume: <X extends GVal>(x: App<DeltaAccumulatorXHKT<Doc, T>, X>) => R) =>
+      consume<{ readonly g: G; readonly val: Val }>(x),
+    x,
+  )
+
 const sumOp = (): GroupOp<number, number, number> => ({
   group: <Doc extends O>(expr: Expr<number, Doc>) => $sum_<Doc>(expr),
   map: <DD, CC = unknown>(grouped: Expr<number, DD, CC>) => grouped,
@@ -62,7 +78,7 @@ const sumOp = (): GroupOp<number, number, number> => ({
 /** Delta `$sum`: value-level sum plus part contribution (`old` / `deleted`). */
 export const $sum = <D extends O>(
   expr: Expr<number | N, D>,
-): DeltaAccumulator<D, number, number, number> => {
+): DeltaAcc<D, number, number, number> => {
   const value: Expr<number, Part<D>> = $ifNull(
     ite(
       root<Part<D>>().of('deleted').expr(),
@@ -75,10 +91,10 @@ export const $sum = <D extends O>(
     ),
     val(0),
   )
-  return {
+  return delta<D, number, number, number>({
     ...sumOp(),
     value,
-  }
+  })
 }
 
 /** Record keyed by K storing T (Count is the number special case). */
@@ -534,12 +550,12 @@ const countDelta = <D extends O>() =>
 /** Old `$countDict(expr)` shape: one `$group` over parts, push key deltas, reduce to a count map. */
 export const $countDict = <D extends O, K extends string = string>(
   expr: Expr<K, D>,
-): DeltaAccumulator<D, Count<K>, Arr<CountHit<K> | N>, CountHit<K> | N> => {
+): DeltaAcc<D, Count<K>, Arr<CountHit<K> | N>, CountHit<K> | N> => {
   const hit = field<CountHit<K>, Part<D>>({
     k: ['k', sub(expr, partV<D>())],
     d: ['d', countDelta<D>()],
   })
-  return {
+  return delta<D, Count<K>, Arr<CountHit<K> | N>, CountHit<K> | N>({
     ...dictOp<K, number, number, number>(sumOp()),
     group: <Doc extends O>(e: Expr<CountHit<K> | N, Doc>) => $pushAcc(e),
     map: <DD, CC = unknown>(grouped: Expr<Arr<CountHit<K> | N>, DD, CC>) =>
@@ -547,18 +563,18 @@ export const $countDict = <D extends O, K extends string = string>(
     merge: (a, b) => mergeCounts(a, b),
     empty: v => eq(v)($emptyRecord()),
     value: ite<CountHit<K> | N, Part<D>>(deleted<D>(), nil, hit),
-  }
+  })
 }
 
 /** Old `$countDictArray(expr)` shape: push key-array deltas, reduce each key into the count map. */
 export const $countDictArray = <D extends O, K extends string = string>(
   expr: Expr<Arr<K>, D>,
-): DeltaAccumulator<D, Count<K>, Arr<CountKeys<K> | N>, CountKeys<K> | N> => {
+): DeltaAcc<D, Count<K>, Arr<CountKeys<K> | N>, CountKeys<K> | N> => {
   const hit = field<CountKeys<K>, Part<D>>({
     ks: ['ks', sub(expr, partV<D>())],
     d: ['d', countDelta<D>()],
   })
-  return {
+  return delta<D, Count<K>, Arr<CountKeys<K> | N>, CountKeys<K> | N>({
     ...dictOp<K, number, number, number>(sumOp()),
     group: <Doc extends O>(e: Expr<CountKeys<K> | N, Doc>) => $pushAcc(e),
     map: <DD, CC = unknown>(grouped: Expr<Arr<CountKeys<K> | N>, DD, CC>) =>
@@ -566,7 +582,7 @@ export const $countDictArray = <D extends O, K extends string = string>(
     merge: (a, b) => mergeCounts(a, b),
     empty: v => eq(v)($emptyRecord()),
     value: ite<CountKeys<K> | N, Part<D>>(deleted<D>(), nil, hit),
-  }
+  })
 }
 
 const emptySides = <V, D, C>() =>
@@ -682,7 +698,7 @@ const pushItemsFromDict = <V, D, C>(dict: Expr<Dict<V>, D, C>) => {
 export const $pushDict = <D extends O, V>(
   key: Expr<string, D>,
   value: Expr<AddO<V>, D>,
-): DeltaAccumulator<D, Dict<V>, Arr<PushItem<V> | N>, PushItem<V> | N> => {
+): DeltaAcc<D, Dict<V>, Arr<PushItem<V> | N>, PushItem<V> | N> => {
   const item = field<PushItem<V>, Part<D>>({
     k: ['k', sub(key, partV<D>())],
     v: ['v', sub(value, partV<D>())],
@@ -695,13 +711,13 @@ export const $pushDict = <D extends O, V>(
   )
   const map = <DD, CC = unknown>(grouped: Expr<Arr<PushItem<V> | N>, DD, CC>) =>
     foldPush(filterDefined(grouped), $emptyRecord<string, Sides<V>>())
-  return {
+  return delta<D, Dict<V>, Arr<PushItem<V> | N>, PushItem<V> | N>({
     value: valueExpr,
     group: <Doc extends O>(expr: Expr<PushItem<V> | N, Doc>) => $pushAcc(expr),
     map,
     merge: (a, b) => foldPush(pushItemsFromDict($ifNull(b, $emptyRecord<string, Sides<V>>())), a),
     empty: v => eq(v)($emptyRecord()),
-  }
+  })
 }
 
 export const $keys = <D extends O, K extends string = string, C = unknown>(

@@ -1,7 +1,22 @@
 import type { Expr } from './expr'
-import type { HKT, I, N, O, PRRec, RORec, RawObj, Rec, StrKey, Type, U, Undef, jsonItem, notArr } from '../../types'
+import type {
+  HKT,
+  I,
+  N,
+  O,
+  PRRec,
+  RORec,
+  RawObj,
+  Rec,
+  StrKey,
+  Type,
+  U,
+  Undef,
+  jsonItem,
+  notArr,
+} from '../../types'
 import type { Field } from '../field'
-import type { Exact, MapO } from '../utils/map-object'
+import type { Exact, Exist, MapK, MapO } from '../utils/map-object'
 
 declare const AccumulatorRaw: unique symbol
 declare const Accumulator: unique symbol
@@ -14,10 +29,7 @@ export interface AccumulatorHKT<T, C = unknown> extends HKT<unknown> {
   readonly out: Accumulator<T, I<unknown, this>, C>
 }
 
-export type Accumulators<T, V extends object, C = unknown> = Exact<
-  V,
-  AccumulatorHKT<T, C>
->
+export type Accumulators<T, V extends object, C = unknown> = Exact<V, AccumulatorHKT<T, C>>
 
 export type AccumulatorsRoot<Acc extends Accumulators<never, PRRec<string, jsonItem>, never>> =
   Acc extends Accumulators<infer T extends O, PRRec<string, jsonItem>, never> ? T : never
@@ -65,49 +77,59 @@ export type GroupOp<Val, T, G> = MergeOp<T> & {
  * `rehydrate` maps (new group id, previous group id) → previous group id.
  * `NGrp` / `OldGrp` are independent type params (not derived from `In`).
  */
-export type BoundOp<
-  In,
-  T,
-  G,
+export type BoundOp<In, T, G, Val, NGrp extends notArr, OldGrp extends notArr> = GroupOp<
   Val,
-  NGrp extends notArr,
-  OldGrp extends notArr,
-> = GroupOp<Val, T, G> & {
+  T,
+  G
+> & {
   value: Expr<Val, In>
-  rehydrate: (
-    newId: Expr<NGrp, In>,
-    oldId: Expr<OldGrp, In>,
-  ) => Expr<OldGrp, In>
+  rehydrate: (newId: Expr<NGrp, In>, oldId: Expr<OldGrp, In>) => Expr<OldGrp, In>
 }
 
+/**
+ * Unpacked first-stage delta op (new chain API): a `GroupOp` plus how to read `Val`
+ * from each part (`old` / `deleted` live only here). Evaluated on parts with no pipeline ctx.
+ * `T` is stored, `G` is what `$group` produces, `Val` is the per-part value.
+ */
 export type DeltaAccumulatorX<Doc, T, G, Val> = GroupOp<Val, T, G> & {
   value: Expr<Val, Part<Doc>>
 }
 
-/**
- * First-stage delta op: a `GroupOp` plus how to read `Val` from each part
- * (`old` / `deleted` live only here). Evaluated on parts with no pipeline ctx.
- */
-export type DeltaAccumulator<Doc, T> = <R>(consume: <G, Val>(acc: DeltaAccumulatorX<Doc, T, G, Val>)=>R)=>R
+/** The hidden `G` / `Val` of one packed delta accumulator. */
+export type GVal = { readonly g: unknown; readonly val: unknown }
 
-
-/**
- * Per-field delta bag. Stored `V[K]`, grouped `G[K]` (may differ), value `Val[K]` (defaults to `V`).
- */
-export interface DeltaAccumulatorHKT<
-  Doc,
-  V extends object,
-> extends HKT<StrKey<V>> {
-  readonly out: DeltaAccumulator<
-    Doc,
-    V[I<StrKey<V>, this>]
-  >
+export interface DeltaAccumulatorXHKT<Doc, T> extends HKT<GVal> {
+  readonly out: DeltaAccumulatorX<Doc, T, I<GVal, this>['g'], I<GVal, this>['val']>
 }
 
-export type DeltaAccumulators<
+/** Packed delta op (legacy API): `G` / `Val` are hidden, only `T` shows. */
+export type DeltaAccumulator<Doc, T> = Exist<GVal, DeltaAccumulatorXHKT<Doc, T>>
+
+export interface DeltaAccumulatorHKT<Doc, V extends object> extends HKT<StrKey<V>> {
+  readonly out: DeltaAccumulator<Doc, V[I<StrKey<V>, this>]>
+}
+
+/** Packed per-field delta bag (legacy API). */
+export type DeltaAccumulators<Doc, V extends object> = MapO<V, DeltaAccumulatorHKT<Doc, V>>
+
+/** Unpacked per-field delta bag (chain API): stored `V`, grouped `G`, value `Val`. */
+export interface DeltaAccumulatorsXHKT<
   Doc,
-  V extends object,
-> = MapO<V, DeltaAccumulatorHKT<Doc, V>>
+  K extends string,
+  V extends Record<K, unknown>,
+  G extends Record<K, unknown>,
+  Val extends Record<K, unknown>,
+> extends HKT<K> {
+  readonly out: DeltaAccumulatorX<Doc, V[I<K, this>], G[I<K, this>], Val[I<K, this>]>
+}
+
+export type DeltaAccumulatorsX<
+  Doc,
+  K extends string,
+  V extends Record<K, unknown>,
+  G extends Record<K, unknown>,
+  Val extends Record<K, unknown>,
+> = MapK<K, DeltaAccumulatorsXHKT<Doc, K, V, G, Val>>
 
 /** GroupOp plus the stored field expression on the current stats document `In`. */
 export type BoundExpr<Val, T, G, In> = GroupOp<Val, T, G> & {
@@ -116,31 +138,25 @@ export type BoundExpr<Val, T, G, In> = GroupOp<Val, T, G> & {
 
 export interface BoundExprHKT<
   In,
-  V extends object,
-  G extends object,
-  Val extends object,
-> extends HKT<StrKey<V>> {
-  readonly out: BoundExpr<
-    Val[I<StrKey<V>, this> & StrKey<Val>],
-    V[I<StrKey<V>, this>],
-    G[I<StrKey<V>, this> & StrKey<G>],
-    In
-  >
+  K extends string,
+  V extends Record<K, unknown>,
+  G extends Record<K, unknown>,
+  Val extends Record<K, unknown>,
+> extends HKT<K> {
+  readonly out: BoundExpr<Val[I<K, this>], V[I<K, this>], G[I<K, this>], In>
 }
 
 export type BoundExprs<
   In,
-  V extends object,
-  G extends object,
-  Val extends object,
-> = MapO<V, BoundExprHKT<In, V, G, Val>>
+  K extends string,
+  V extends Record<K, unknown>,
+  G extends Record<K, unknown>,
+  Val extends Record<K, unknown>,
+> = MapK<K, BoundExprHKT<In, K, V, G, Val>>
 
 /** Value-level op bag carried across chain steps (for `$same` / `$dict` reuse). */
-export interface GroupOpHKT<
-  V extends object = object,
-  G extends object = V,
-  Val extends object = V,
-> extends HKT<StrKey<V>> {
+export interface GroupOpHKT<V extends object, G extends object, Val extends object>
+  extends HKT<StrKey<V>> {
   readonly out: GroupOp<
     Val[I<StrKey<V>, this> & StrKey<Val>],
     V[I<StrKey<V>, this>],
@@ -148,11 +164,10 @@ export interface GroupOpHKT<
   >
 }
 
-export type GroupOps<
-  V extends object,
-  G extends object = V,
-  Val extends object = V,
-> = MapO<V, GroupOpHKT<V, G, Val>>
+export type GroupOps<V extends object, G extends object, Val extends object> = MapO<
+  V,
+  GroupOpHKT<V, G, Val>
+>
 
 export interface BoundOpHKT<
   In,
