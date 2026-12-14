@@ -54,10 +54,10 @@ export type MergeOp<T> = {
  * Value-level group op: aggregates `Val` expressions in any document context.
  * `T` is stored/merged; `G` is what `$group` produces (`map` turns `G` into `T`).
  */
-export type GroupOp<Val, T, G = T> = MergeOp<T> & {
+export type GroupOp<Val, T, G> = MergeOp<T> & {
   /** Input must be ctx-unknown (document fields only — no `$let` / `ctx` bindings). */
   group: <Doc extends O>(expr: Expr<Val, Doc>) => Accumulator<Doc, G>
-  map: <D, C = unknown>(grouped: Expr<G, D, C>) => Expr<T, D, C>
+  map: <D, C>(grouped: Expr<G, D, C>) => Expr<T, D, C>
 }
 
 /**
@@ -80,38 +80,34 @@ export type BoundOp<
   ) => Expr<OldGrp, In>
 }
 
+export type DeltaAccumulatorX<Doc, T, G, Val> = GroupOp<Val, T, G> & {
+  value: Expr<Val, Part<Doc>>
+}
 
 /**
  * First-stage delta op: a `GroupOp` plus how to read `Val` from each part
  * (`old` / `deleted` live only here). Evaluated on parts with no pipeline ctx.
  */
-export type DeltaAccumulator<Doc, T, G = T, Val = T> = GroupOp<Val, T, G> & {
-  value: Expr<Val, Part<Doc>>
-}
+export type DeltaAccumulator<Doc, T> = <R>(consume: <G, Val>(acc: DeltaAccumulatorX<Doc, T, G, Val>)=>R)=>R
+
 
 /**
  * Per-field delta bag. Stored `V[K]`, grouped `G[K]` (may differ), value `Val[K]` (defaults to `V`).
  */
 export interface DeltaAccumulatorHKT<
   Doc,
-  V extends object = object,
-  G extends object = V,
-  Val extends object = V,
+  V extends object,
 > extends HKT<StrKey<V>> {
   readonly out: DeltaAccumulator<
     Doc,
-    V[I<StrKey<V>, this>],
-    G[I<StrKey<V>, this> & keyof G],
-    Val[I<StrKey<V>, this> & keyof Val]
+    V[I<StrKey<V>, this>]
   >
 }
 
 export type DeltaAccumulators<
   Doc,
   V extends object,
-  G extends object = V,
-  Val extends object = V,
-> = MapO<V, DeltaAccumulatorHKT<Doc, V, G, Val>>
+> = MapO<V, DeltaAccumulatorHKT<Doc, V>>
 
 /** GroupOp plus the stored field expression on the current stats document `In`. */
 export type BoundExpr<Val, T, G, In> = GroupOp<Val, T, G> & {

@@ -1,7 +1,6 @@
 import type { App, Dict, HKT, I, IdHKT, Omit, RORec, StrKey } from '../../types'
 import { id } from './json'
 
-
 export type ExactPart<T, F extends HKT<T[StrKey<T>]>> = MapOPart<T, MappedHKT<T, F>>
 
 export type ExactPart1<T, F extends HKT<StrKey<T>>> = {
@@ -12,14 +11,15 @@ type s = string
 
 export type ExactKeys<K extends string> = Exact<RORec<K, 1>, IdHKT>
 
-export type MapO<T, F extends HKT<K>, K extends StrKey<T> = StrKey<T>> = MapOPart<T, F, K> & {
+export type MapO<T, F extends HKT<K>, K extends StrKey<T> = StrKey<T>> = MapK<K, F>
+
+export type MapK<K extends s, F extends HKT<K>> = MapKPart<K, F> & {
   readonly [P: string]: readonly [K, unknown]
 }
 
-export type MapK<K extends s, F extends HKT<K>> = MapO<RORec<K>, F>
-
-export type MapOPart<T, F extends HKT<K>, K extends keyof T = StrKey<T>> = {
-  readonly [P in K]: readonly [P, App<F, P & string>]
+export type MapOPart<T, F extends HKT<K>, K extends keyof T = StrKey<T>> = MapKPart<K, F>
+export type MapKPart<K extends PropertyKey, F extends HKT<K>> = {
+  readonly [P in K]: readonly [P, App<F, P>]
 }
 export type MapKPart1<T, F extends HKT<K>, K extends StrKey<T> = StrKey<T>> = {
   readonly [P in K]: App<F, P>
@@ -31,7 +31,12 @@ export interface MappedHKT<T, F extends HKT<T[StrKey<T>]>> extends HKT<StrKey<T>
   readonly out: App<F, T[I<StrKey<T>, this>]>
 }
 
-export const mapExactToObject0 = <T, F extends HKT<K>, G extends HKT<K>, K extends StrKey<T> = StrKey<T>>(
+export const mapExactToObject0 = <
+  T,
+  F extends HKT<K>,
+  G extends HKT<K>,
+  K extends StrKey<T> = StrKey<T>,
+>(
   x: MapO<T, F, K>,
   f: <P extends K>(v: App<F, P>, k: P) => App<G, P>,
 ): MapKPart1<T, G, K> => {
@@ -77,13 +82,25 @@ export const mapExact = <T, F extends HKT<T[StrKey<T>]>, G extends HKT<T[StrKey<
 ): Exact<T, G> => mapExactToObject<T, F, WithKey<T, G>>(x, (v, k) => [k, f(v, k)])
 
 type Dom<T, V> = HKT<T[StrKey<T>] | V[StrKey<V>]>
-export const spread = <T, V, F extends Dom<T, V>, EK extends symbol = never, EE = unknown, No extends keyof V = never>(
+export const spread = <
+  T,
+  V,
+  F extends Dom<T, V>,
+  EK extends symbol = never,
+  EE = unknown,
+  No extends keyof V = never,
+>(
   a: Exact<Omit<T, No>, F>,
   b: Exact<V, F>,
 ) => ({ ...a, ...mapExact(b, id) }) as Exact<V & Omit<T, keyof V> & Record<EK, EE>, F>
 
-export interface MergeHKT<T, V, F1 extends HKT<StrKey<Omit<T, No>>>, F2 extends HKT<StrKey<V>>, No extends keyof V = never,>
-  extends HKT<StrKey<V & Omit<T, No>>> {
+export interface MergeHKT<
+  T,
+  V,
+  F1 extends HKT<StrKey<Omit<T, No>>>,
+  F2 extends HKT<StrKey<V>>,
+  No extends keyof V = never,
+> extends HKT<StrKey<V & Omit<T, No>>> {
   readonly out: I<StrKey<V & Omit<T, No>>, this> extends StrKey<V>
     ? App<F2, I<StrKey<V>, this>>
     : App<F1, I<StrKey<Omit<T, No>>, this>>
@@ -122,3 +139,30 @@ export const omitExact = <T, F extends HKT<T[StrKey<T>]>, X extends PropertyKey>
   const out: Out = Object.fromEntries<Out, 0>(kept.map<Kept, All, Out, 2>(([k, v]) => [k, v]))
   return out
 }
+
+type Exist<Dom, F extends HKT<Dom>> = <R>(consume: <X extends Dom>(x: App<F, X>) => R) => R
+interface ExistHKT<K extends s, Dom extends Record<K, unknown>, F extends { [P in K]: HKT<Dom[P]> }>
+  extends HKT<K> {
+  readonly out: Exist<Dom[I<K, this>], F[I<K, this>]>
+}
+interface MapKFHKT<K extends s, X extends Record<K, unknown>, F extends { [P in K]: HKT<X[P]> }>
+  extends HKT<K> {
+  readonly out: App<F[I<K, this>], X[I<K, this>]>
+}
+
+interface MapKHKT<K extends s, Dom extends Record<K, unknown>, F extends { [P in K]: HKT<Dom[P]> }>
+  extends HKT<Dom> {
+  readonly out: MapK<K, MapKFHKT<K, I<Dom, this>, F>>
+}
+export const mergeExists =
+  <K extends s, Dom extends Record<K, unknown>, F extends { [P in K]: HKT<Dom[P]> }>(
+    exists: MapK<K, ExistHKT<K, Dom, F>>,
+  ): Exist<Dom, MapKHKT<K, Dom, F>> =>
+  consume => {
+    return consume(
+      mapExact1<K, ExistHKT<K, Dom, F>, MapKFHKT<K, Dom, F>>(
+        exists,
+        <P extends K>(v: Exist<Dom[P], F[P]>): App<F[P], Dom[P]> => v(x => x),
+      ),
+    )
+  }
