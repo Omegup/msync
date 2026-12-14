@@ -123,10 +123,11 @@ inArray(item, arrayExpr)
 
 ```ts
 $countDictArray(
+  '_tagCounts',
   $map(root<Product>().of('tagIds').expr(), tagId =>
     concat(root<Product>().of('catalogId').expr(), val('_'), tagId),
   ),
-)
+).chain(root<Product>().of('_id').expr())
 ```
 
 ## Stages
@@ -251,24 +252,17 @@ $group<Source, GroupKey, Accumulated, Extra, Target>(
 Accumulators live on the target and survive from tick to tick. Extra fields are recomputed from the accumulator values whenever the group changes. A sum can be stored directly, as `_lifetimeSpend` is. A multiset is easier to query as an array, so the accumulator holds the map and `extra` publishes the keys:
 
 ```ts
-$groupId<
-  Product,
-  O<{ readonly _tagCounts: Rec<string, number> }>,
-  { _tags: Arr<string> },
-  Product & Model
->(
-  root<Product>().of('_id').expr(),
-  {
-    _tagCounts: ['_tagCounts', $countDict(root<Tagged>().of('tagName').expr())],
-  },
-  products,
-  {
+$countDict('_tagCounts', root<Tagged>().of('tagName').expr())
+  .chain(root<Product>().of('_id').expr())
+  .mergeId<
+    { _tags: Arr<string> },
+    Product & Model
+  >(products, {
     _tags: [
       '_tags',
       $keys(root<O<{ _tagCounts: Rec<string, number> }>>().of('_tagCounts').expr()),
     ],
-  },
-)
+  })
 ```
 
 `$groupId` refuses to insert. The group key must already be the `_id` of a document in the target. `$group` inserts, and the group's identity is `_grp` plus the optional prefix, so many groups can live in a collection that does not already contain them. Revenue per month is that shape: the group key is `monthPart(placedAt)`, the accumulator is `$sum(total)`, and the target is a `monthlyRevenue` collection.
@@ -287,17 +281,22 @@ The `_id` you insert is the one the lookup wrote from `middle`. The same account
 
 Ordinary MongoDB `$sum` forgets how it got there. A delta accumulator knows three things: the new contribution, the previous contribution (`old`), and whether this member was deleted. The helpers encode that, so a group stays correct without recomputing every member.
 
-| Accumulator | State | Use it for |
+`merge` combines stored values. `group` accumulates each part, and `map` turns that grouped value into the stored value. The grouped type stays on the accumulator, so the next stage can read it.
+
+Grouping is a chain of group steps, then one merge. Each step has a single `_id` for every field still in the stream, and it adds merge functions for the fields it has mapped to their stored type. The merge writes those fields onto the stored document.
+
+| Helper | Groups before merge | State |
 |---|---|---|
-| `$sum(expr)` | `number` | totals such as `_lifetimeSpend`; deletions and edits subtract the old value |
-| `$countDict(expr)` | `Record<string, number>` | how many times each string appears; zero counts disappear |
-| `$countDictArray(expr)` | `Record<string, number>` | the same, when the input is an array of strings |
-| `$pushDict(key, value)` | map of values | collect values under a key, with add and remove |
-| `$accumulator(init, args, accumulate, merge)` | whatever `init` returns | a fold you write in JavaScript |
+| `$sum(expr)` inside `$group` / `$groupId` | one, by the group key | `number` |
+| `$countDict(field, expr).chain(id)` | two: by `{group, key}` with `$sum` of ±1, then by `group` into a map | `Record<string, number>`; zero counts disappear |
+| `$countDictArray(field, expr).chain(id)` | the same, after each key in the array is its own row | `Record<string, number>` |
+| `$pushDict(key, value)` inside `$group` / `$groupId` | one (`$push`, then fold) | map of values, with add and remove |
 
-`$keys(map)` and `$entries(map)` are expressions over that stored state. They belong in the `extra` argument of `$group` / `$groupId`, where the document is the group result. `$keys` turns a `_tagCounts` map into the `_tags` array readers actually query.
+`$sum` and `$countDict` do not share a step. A sum collapses to one row per group; a count needs one row per group and key first. Put the sum in `$group` / `$groupId`. Put the count in its own chain and end with `.mergeId`, `.mergeGroup`, or `.mergeInto`.
 
-`$accumulator` takes plain functions. They are shipped to MongoDB as JavaScript (`lang: 'js'`), so keep them self-contained: no closures over outside variables. `accumulate` receives the state plus the values you listed in the argument array. `merge` combines two states. The delta wiring (old value, deleted flag) is up to the argument expressions you pass. `$countDict` in `lib/accumulators/index.ts` is the pattern: it reads `root<Part<Doc>>().of('v' | 'old' | 'deleted')`.
+`$groupChain(id, args).group($groupStep(...))` appends another group. The next step's document must still contain every field already in the merge bag. A later `_id` replaces the previous one, so do not regroup onto a finer key after a field has been collapsed.
+
+`$keys(map)` and `$entries(map)` are expressions over the stored map. They belong in the `extra` argument, where the document is the group result. `$keys` turns a `_tagCounts` map into the `_tags` array readers actually query.
 
 ## Predicates and queries
 

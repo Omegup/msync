@@ -263,7 +263,7 @@ Read `$groupId` as four arguments:
 
 `$group` is the same fold when the target document does not exist yet. It stores the key in `_grp` and inserts. Use it for a summary collection, such as revenue per month. Use `$groupId` to hang a summary on a document you already have, such as spend on an account.
 
-When the thing you are counting is a set of strings rather than a number, use `$countDict`. It stores a map of string to count, drops keys whose count falls to zero, and pairs with `$keys` in the extra-fields argument to publish the surviving strings as an array. A product that references tag ids, joined to the tag's name and folded with `$countDict`, keeps `_tags` on the product this way. The [guide](docs/guide.md) shows that accumulator next to `$sum`.
+When the thing you are counting is a set of strings rather than a number, use `$countDict(field, expr).chain(id)`. That is two groups before the same merge: first by group and key, then by group into a map. Keys whose count falls to zero disappear. Pair it with `$keys` in the extra-fields argument to publish the surviving strings as an array. It does not share a group step with `$sum`, because those two aggregates do not use the same key. The [guide](docs/guide.md) shows it.
 
 ### 4. Materialize a collection of pairs
 

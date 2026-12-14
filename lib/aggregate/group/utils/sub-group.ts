@@ -1,29 +1,27 @@
 import type { Arr, ID, O, RORec, Rec, RecHKT } from '../../../../types'
-import { array, filterDefined } from '../../../expression/array'
-import { field, type ExprHKT, type ExprsExact } from '../../../expression/concat'
+import { array, filterDefined, mergeObjects } from '../../../expression/array'
+import { field, type ExprsExact } from '../../../expression/concat'
 import { eqTyped, ite, sub } from '../../../expression/logic'
-import { $getField, nil, val } from '../../../expression/val'
+import { nil, val } from '../../../expression/val'
 import { root } from '../../../field'
-import type { AccumulatorHKT, After, Deleted, DeletedFlags, Delta, Expr, Part as AccPart, RawStages } from '../../../types'
-import type { DeltaAccumulatorHKT, DeltaAccumulators } from '../../../types/accumulator'
-import { mapExact } from '../../../utils/map-object'
+import type { After, Deleted, DeletedFlags, Delta, Expr, Part as AccPart, RawStages, GroupOps, GroupOpHKT } from '../../../types'
+import type {
+  Accumulator,
+  DeltaAccumulatorHKT,
+  DeltaAccumulators,
+  FieldMerge,
+  Merges,
+} from '../../../types/accumulator'
+import type { HKT, I, StrKey } from '../../../../types'
+import { mapExact0, mapExactToObject0 } from '../../../utils/map-object'
 import { $group_, $replaceWith_, $unwind_ } from '../../mongo-stages'
 import { link } from '../../prefix'
 
-export type WithItem<V, Grp> = Rec<'_id', Grp> & Rec<'item', O<V>>
-
-export const subGroup = <T extends O, Grp, V extends O, GID extends string>(
-  id: Expr<Grp, T>,
-  args: DeltaAccumulators<T, V>,
-  addGrp: <D extends Rec<'_id', Grp>>(src: ExprsExact<V, D>) => ExprsExact<RORec<GID, Grp> & V, D>,
-): RawStages<unknown, Delta<T>, Rec<GID, Grp> & V> => {
+export const toParts = <T extends O>(): RawStages<unknown, Delta<T>, AccPart<T>> => {
   type Extra = ID & Deleted
   type Part = AccPart<T>
   type AfterKeep = Rec<'after', T> & Extra
   type BeforeKeep = Rec<'before', T> & Extra
-  type GrpId = Rec<'_id', Grp>
-  type WithGrpId = GrpId & V
-  type HasItem = WithGrpId
 
   const part = filterDefined<Part, Delta<T>>(
     array<Part | null, Delta<T>>(
@@ -63,8 +61,6 @@ export const subGroup = <T extends O, Grp, V extends O, GID extends string>(
     ),
   )
 
-  const replaceWith = <X extends O, A extends O>(expr: Expr<X, A>) => $replaceWith_(expr)
-
   return link<Delta<T>, unknown>()
     .with<unknown, Rec<'part', Arr<Part>>>(
       $replaceWith_(
@@ -74,22 +70,74 @@ export const subGroup = <T extends O, Grp, V extends O, GID extends string>(
       ),
     )
     .with<unknown, Rec<'part', Part>>($unwind_<O, 'part', Part>('part'))
-    .with<unknown, Part>($replaceWith_(root<Rec<'part', Part>>().of('part').expr()))
-    .with<unknown, WithGrpId>(
-      $group_<V>()(
-        sub(id, root<Part>().of('v')),
-        mapExact<V, DeltaAccumulatorHKT<T>, AccumulatorHKT<Part>>(args, v => v.group),
-      ),
-    )
-    .with<unknown, Rec<GID, Grp> & V>(
-      replaceWith(
-        field(
-          addGrp<Rec<'_id', Grp> & HasItem>(
-            mapExact<V, DeltaAccumulatorHKT<T>, ExprHKT<WithGrpId>>(args, (_, k) =>
-              $getField(root<HasItem>().expr(), k),
-            ),
-          ),
-        ),
+    .with<unknown, Part>($replaceWith_(root<Rec<'part', Part>>().of('part').expr())).stages
+}
+
+
+interface GroupAccHKT<PartDoc, V extends O, G extends object> extends HKT<StrKey<V>> {
+  readonly out: Accumulator<PartDoc, G[I<StrKey<V>, this> & keyof G]>
+}
+
+interface MapFnHKT<V extends O, G extends object> extends HKT<StrKey<V>> {
+  readonly out: <D, C = unknown>(
+    grouped: Expr<G[I<StrKey<V>, this> & keyof G], D, C>,
+  ) => Expr<V[I<StrKey<V>, this>], D, C>
+}
+
+interface StoredExprHKT<Row, V extends O> extends HKT<StrKey<V>> {
+  readonly out: Expr<V[I<StrKey<V>, this>], Row>
+}
+
+interface MergeFnHKT<V extends O> extends HKT<StrKey<V>> {
+  readonly out: FieldMerge<V[I<StrKey<V>, this>]>
+}
+
+const groupDoc = <D, Grp, S extends object>(
+  id: Expr<Grp, D>,
+  fields: ExprsExact<S, D>,
+): Expr<Rec<'_id', Grp> & O<S>, D> =>
+  mergeObjects<Rec<'_id', Grp>, O<S>, D>(
+    field<RORec<'_id', Grp>, D>({ _id: ['_id', id] }),
+    field<S, D>(fields),
+  )
+
+/** One shared-key $group over parts, then each field's map to the stored value. */
+export const subGroup = <T extends O, Grp, V extends O, G extends object = V, Val extends object = V>(
+  id: Expr<Grp, T>,
+  args: DeltaAccumulators<T, V, G, Val>,
+): RawStages<unknown, Delta<T>, Rec<'_id', Grp> & V> => {
+  type Part = AccPart<T>
+  type Grouped = O<{ [K in keyof V & string]: G[K & keyof G] }>
+  type Row = Rec<'_id', Grp> & Grouped
+  type Mapped = Rec<'_id', Grp> & O<V>
+  const groupId = sub(id, root<Part>().of('v'))
+  const row = root<Row>()
+  const groupedFields = root<Grouped>()
+  const grouped = $group_<Grouped>()(
+    groupId,
+    mapExact0<V, DeltaAccumulatorHKT<T, V, G, Val>, GroupAccHKT<Part, V, G>>(args, d =>
+      d.group(d.value),
+    ),
+  )
+  const maps = mapExactToObject0<V, DeltaAccumulatorHKT<T, V, G, Val>, MapFnHKT<V, G>>(
+    args,
+    d => d.map,
+  )
+  const stored = mapExact0<V, DeltaAccumulatorHKT<T, V, G, Val>, StoredExprHKT<Row, V>>(
+    args,
+    (_d, k) => maps[k](groupedFields.of(k).expr()),
+  )
+  return link<Delta<T>, unknown>()
+    .with<unknown, Part>(toParts<T>())
+    .with<unknown, Row>(grouped)
+    .with<unknown, Mapped>(
+      $replaceWith_<Row, Mapped>(
+        groupDoc<Row, Grp, V>(row.of<RORec<'_id', Grp>, '_id'>('_id').expr(), stored),
       ),
     ).stages
 }
+
+export const mergesOf = <V extends O, G extends object = V, Val extends object = V>(
+  args: GroupOps<V, G, Val>,
+): Merges<O<V>> =>
+  mapExact0<V, GroupOpHKT<V, G, Val>, MergeFnHKT<V>>(args, d => d.merge)

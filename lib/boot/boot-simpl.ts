@@ -157,7 +157,7 @@ const executes = <
       ([same, exists]: [Last | null, Last | null]) =>
       async (): Next => {
         const handleTeardown = async <W extends Document, M extends keyof Actions<unknown>>(
-          last: Last,
+          last: Pick<Last, 'data'>,
         ) => {
           if (!last.data) return
           const { collection: c, method: m, params: p } = last.data.teardown
@@ -171,7 +171,7 @@ const executes = <
           await action
           log('teardown done', ...out)
         }
-        if (exists && !same) await handleTeardown(exists)
+        if (exists && !same) await handleTeardown({ data })
         return {
           cont: withStop(async () => {
             await new Promise(resolve => setTimeout(resolve, 1000))

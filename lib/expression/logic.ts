@@ -142,7 +142,7 @@ export const setField = <K extends string, T, V, D, C>({
     raw: f =>
       asExprRaw({
         $setField: {
-          field: field.raw(f).get(),
+          field: { $concat: [field.raw(f).get()] },
           input: input.raw(f).get(),
           value: value.raw(f).get(),
         },
@@ -160,7 +160,7 @@ export const unsetField = <K extends string, V, T extends PRRec<K, unknown>, D, 
     raw: f =>
       asExprRaw({
         $unsetField: {
-          field: field.raw(f).get(),
+          field: { $concat: [field.raw(f).get()] },
           input: input.raw(f).get(),
         },
       }),

@@ -189,7 +189,7 @@ const executes = <
         }
         if (!same) {
           log('not same, new data', streamName, data)
-          await handleTeardown(exists ?? { data })
+          await handleTeardown({ data })
         }
         log('creating indexes')
 

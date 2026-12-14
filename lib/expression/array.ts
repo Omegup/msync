@@ -1,4 +1,4 @@
-import type { App, Arr, HKT, KVEntry, N, O, PRRec, RORec, Rec, notArr } from '../../types'
+import type { App, Arr, HKT, KVEntry, N, O, PRRec, RORec, Rec, Replace, notArr } from '../../types'
 import { ctx } from '../field'
 import type { Expr } from '../types'
 import { gte, add } from './arith'
@@ -138,11 +138,11 @@ export const anyElementTrue = <D, C = unknown>(expr: Expr<Arr<boolean>, D, C>) =
     raw: f => asExprRaw({ $anyElementTrue: expr.raw(f).get() }),
   })
 
-type Reduce<T, V> = RORec<'value', V> & RORec<'this', T>
+export type Reduce<T, V> = RORec<'value', V> & RORec<'this', T>
 export const $reduce = <T, V, D, C>(
   input: Expr<Arr<T>, D, C>,
   initialValue: Expr<V, D, C>,
-  inExpr: Expr<V, D, C & Reduce<T, V>>,
+  inExpr: Expr<V, D, Replace<C, Reduce<T, V>>>,
 ) =>
   asExpr<V, D, C>({
     raw: f =>
@@ -175,7 +175,7 @@ export const slice = <T, D, C>(
       }),
   })
 export const except = <T, D, C>(a: Expr<Arr<T>, D, C>, b: Expr<Arr<T>, D, C>) => {
-  type C1 = C & Reduce<T, DiffArr<T>>
+  type C1 = Replace<C, Reduce<T, DiffArr<T>>>
   type C2 = C1 & RORec<'indexInExcept', number>
   const value = ctx<DiffArr<T>>()('value')
   const out = value.of('out').expr()

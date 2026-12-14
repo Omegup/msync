@@ -1,66 +1,83 @@
 import { getWhenMatched } from '../../$merge'
 import type {
-  App,
   AsLiteral,
-  HKT,
   ID,
   O,
   RWCollection,
   RORec,
   Rec,
   Replace,
+  StrKey,
   notArr,
   Omit,
   Exclude,
 } from '../../../../types'
-import { now, rand } from '../../../expression';
+import { mergeObjects, now, rand } from '../../../expression'
 import { concat, field, type ExprHKT, type ExprsExact } from '../../../expression/concat'
 import { current, nil, val } from '../../../expression/val'
 import { ctx, root } from '../../../field'
-import type { DeletedAt, Expr, IsDeleted, Model, RawStages, TS } from '../../../types'
-import type { DeltaAccumulatorHKT, DeltaAccumulators } from '../../../types/accumulator'
-import { set, subUpdater, to, type Get, type Updater, type UpdaterHKT } from '../../../update/updater'
-import { map1 } from '../../../utils/json'
-import { mapExact0, spread0, type MapO, type MappedHKT, type MergeHKT } from '../../../utils/map-object'
+import type { DeletedAt, IsDeleted, Model, RawStages, TS } from '../../../types'
+import type { FieldMergeHKT, Merges } from '../../../types/accumulator'
+import { set, subUpdater, to, type UpdaterHKT } from '../../../update/updater'
+import { mapExact0, omitExact, spread, type MapO, type MappedHKT } from '../../../utils/map-object'
 import { $replaceWith_, unsafe$set_ } from '../../mongo-stages'
 import { $merge_ } from '../../out'
 import { link } from '../../prefix'
 
 type GI<GG> = Exclude<GG, keyof TS>
 export type IdAndTsKeys = keyof (TS & ID)
+/** Fields written by `subMerge` itself; grouped and extra fields can't use these names. */
+export type Reserved = IdAndTsKeys | keyof DeletedAt
 
-// TS & ID & V_Grp & Extra
-type V<VV, GG extends string> = Omit<VV, IdAndTsKeys | GI<GG>>
+type V<VV, GG extends string> = Omit<VV, Reserved | GI<GG>>
 export type Prepare<Grp, GG extends string> = TS & ID & Rec<GI<GG>, Grp>
 type Par<T> = { [P in keyof T]?: T[P] | null }
 
 export type Loose<Grp, VV, GG extends string> = Prepare<Grp, GG> & Par<V<VV, GG>> & DeletedAt
 export type Strict<Grp, VV, GG extends string, EE> = Prepare<Grp, GG> &
   V<VV, GG> &
-  Omit<EE, IdAndTsKeys | GI<GG> | keyof V<VV, GG>>
+  Extra<EE, VV, GG>
 export type V_Grp<VV, GG extends string, Grp> = Rec<GI<GG>, Grp> & V<VV, GG>
-export type Extra<EE, VV, GG extends string> = Omit<EE, IdAndTsKeys | GI<GG> | keyof V<VV, GG>>
+export type Extra<EE, VV, GG extends string> = Omit<EE, Reserved | GI<GG> | keyof V<VV, GG>>
 
 type OrReplace<T, V> = T | Replace<T, V>
 type ND = { readonly deletedAt?: null }
 
-type StrictReady<Grp extends notArr, VV extends O, GG extends string, EE> = TS &
-  ID &
-  V_Grp<VV, GG, Grp> &
-  Extra<EE, VV, GG>
-type InsertReady<Grp extends notArr, VV extends O, GG extends string, EE> = Replace<
-  StrictReady<Grp, VV, GG, EE>,
-  ND
->
-type DiscardReady<Grp extends notArr, VV extends O, GG extends string, EE> = Replace<
-  StrictReady<Grp, VV, GG, EE>,
-  IsDeleted
->
-type MatchedReady<Out, VV extends O, GG extends string, EE> = Replace<
+/** `_id` is only generated when the group key is stored elsewhere. */
+type Stamp<GG extends string> = Omit<TS & ID, GI<GG>>
+type StrictReady<Grp extends notArr, VV extends O, GG extends string, EE> = V_Grp<VV, GG, Grp> &
+  O<Stamp<GG>> &
+  O<Extra<EE, VV, GG>>
+type InsertReady<Grp extends notArr, VV extends O, GG extends string, EE> = StrictReady<
+  Grp,
+  VV,
+  GG,
+  EE
+> &
+  O<ND>
+type DiscardReady<Grp extends notArr, VV extends O, GG extends string, EE> = StrictReady<
+  Grp,
+  VV,
+  GG,
+  EE
+> &
+  O<IsDeleted>
+
+type Touched<EE, VV, GG extends string> = TS &
+  Omit<Extra<EE, VV, GG>, keyof TS>
+
+type TouchedInsert<EE, VV, GG extends string> = TS &
+  ND &
+  Omit<Extra<EE, VV, GG>, keyof (TS & ND)>
+
+type Matched<Out, VV extends O, GG extends string, X> = Replace<Replace<Out, V<VV, GG>>, X>
+type MatchedKeep<Out, VV extends O, GG extends string, EE> = Matched<Out, VV, GG, Touched<EE, VV, GG>>
+type MatchedInsert<Out, VV extends O, GG extends string, EE> = Matched<
   Out,
-  Replace<V<VV, GG>, Extra<EE, VV, GG>> & Model
+  VV,
+  GG,
+  TouchedInsert<EE, VV, GG>
 >
-type MatchedIn<Out, VV extends O, GG extends string, EE> = Out | MatchedReady<Out, VV, GG, EE>
 
 export type MergedInput<Out, VV, Grp, GG extends string, EE> = OrReplace<
   Replace<Replace<Out, V<VV, GG>>, Extra<EE, VV, GG>> & Model,
@@ -68,16 +85,16 @@ export type MergedInput<Out, VV, Grp, GG extends string, EE> = OrReplace<
 >
 
 type SubMergeInInsert<Out, VV extends O, Grp extends notArr, GG extends string, EE> =
-  MatchedIn<Out, VV, GG, EE> | InsertReady<Grp, VV, GG, EE>
+  | Out
+  | MatchedInsert<Out, VV, GG, EE>
+  | InsertReady<Grp, VV, GG, EE>
 type SubMergeInDiscard<Out, VV extends O, Grp extends notArr, GG extends string, EE> =
-  MatchedIn<Out, VV, GG, EE> | DiscardReady<Grp, VV, GG, EE>
-export type SubMergeInFail<
-  Out,
-  VV extends O,
-  Grp extends notArr,
-  GG extends string,
-  EE,
-> = OrReplace<MatchedReady<Out, VV, GG, EE>, StrictReady<Grp, VV, GG, EE>>
+  | Out
+  | MatchedKeep<Out, VV, GG, EE>
+  | DiscardReady<Grp, VV, GG, EE>
+export type SubMergeInFail<Out, VV extends O, GG extends string, EE> =
+  | Out
+  | MatchedKeep<Out, VV, GG, EE>
 
 type SubMergeIntoFail<
   Grp extends notArr,
@@ -85,7 +102,7 @@ type SubMergeIntoFail<
   GG extends string,
   EE,
   Out extends Loose<Grp, VV, GG>,
-> = RWCollection<MatchedIn<Out, VV, GG, EE>, Out>
+> = RWCollection<SubMergeInFail<Out, VV, GG, EE>, Out>
 
 type SubMergeIntoInsert<
   Grp extends notArr,
@@ -103,6 +120,8 @@ type SubMergeIntoDiscard<
   Out extends Loose<Grp, VV, GG>,
 > = RWCollection<SubMergeInDiscard<Out, VV, Grp, GG, EE>, Out>
 
+type SubMergeTeardown<Out> = { teardownMatch?: Partial<Out> }
+
 export type SubMergeOut<
   Grp extends notArr,
   VV extends O,
@@ -110,19 +129,18 @@ export type SubMergeOut<
   EE = {},
   Out extends Loose<Grp, VV, GG> = Loose<Grp, VV, GG>,
 > =
-  | { whenNotMatched: 'insert'; into: SubMergeIntoInsert<Grp, VV, GG, EE, Out> }
-  | { whenNotMatched: 'discard'; into: SubMergeIntoDiscard<Grp, VV, GG, EE, Out> }
-  | { whenNotMatched: 'fail'; into: SubMergeIntoFail<Grp, VV, GG, EE, Out> }
+  | ({ whenNotMatched: 'insert'; into: SubMergeIntoInsert<Grp, VV, GG, EE, Out> } & SubMergeTeardown<Out>)
+  | ({ whenNotMatched: 'discard'; into: SubMergeIntoDiscard<Grp, VV, GG, EE, Out> } & SubMergeTeardown<Out>)
+  | ({ whenNotMatched: 'fail'; into: SubMergeIntoFail<Grp, VV, GG, EE, Out> } & SubMergeTeardown<Out>)
 
 export const subMerge = <
-  T extends O,
   Grp extends notArr,
   VV extends O,
   GG extends string,
   EE = {},
   Out extends Loose<Grp, VV, GG> = Loose<Grp, VV, GG>,
 >(
-  args: DeltaAccumulators<T, V<VV, GG>>,
+  merges: Merges<V<VV, GG>>,
   out: SubMergeOut<Grp, VV, GG, EE, Out>,
   gid: AsLiteral<GI<GG>>,
   // ExprsExact<Extra, V_Grp>
@@ -132,206 +150,155 @@ export const subMerge = <
 ): RawStages<unknown, V_Grp<VV, GG, Grp>, 'out'> => {
   type GID = GI<GG>
   type V_Grp = Rec<GID, Grp> & V
-  // TS & ID & V_Grp & Extra
   type ReadyForMerge = StrictReady<Grp, VV, GG, EE>
-  type Denied = IdAndTsKeys | GID
-  type V = Omit<VV, Denied>
+  type InsertReady = ReadyForMerge & O<ND>
+  type DiscardReady = ReadyForMerge & O<IsDeleted>
+  type V = Omit<VV, Reserved | GID>
   type PV = Par<V>
   type New = RORec<'new', ReadyForMerge>
-  type Extra = Omit<EE, IdAndTsKeys | GID | keyof V>
+  type Extra = Omit<EE, Reserved | GID | keyof V>
+  type ReadyForExtra = Replace<Out, V>
 
   const e: ExprsExact<Extra, ReadyForExtra> = extra
   type OldAndNew<T = Out> = Rec<'old', Out> & Rec<'merged', T>
   const mergeOldWithNew: MapO<V, UpdaterHKT<OldAndNew, Out, V, New, never>> = mapExact0<
     V,
-    MappedHKT<V, DeltaAccumulatorHKT<T>>,
+    MappedHKT<V, FieldMergeHKT>,
     UpdaterHKT<OldAndNew, Out, V, New, never>
-  >(args, (v, k) =>
+  >(merges, (merge, k) =>
     to(
       first
         ? ctx<O<V>>()('new').of(k).expr()
-        : v.merge<OldAndNew, New>(
+        : merge<OldAndNew, New>(
             root<Rec<'old', O<PV>>>().of('old').of(k).expr(),
             ctx<O<V>>()('new').of(k).expr(),
           ),
     ),
   )
 
-  const mergeAggregates: RawStages<O, OldAndNew, OldAndNew<Replace<Out, V>>, New> = unsafe$set_<
+  const mergeAggregates: RawStages<O, OldAndNew, OldAndNew<ReadyForExtra>, New> = unsafe$set_<
     O,
     OldAndNew,
-    OldAndNew<Replace<Out, V>>,
+    OldAndNew<ReadyForExtra>,
     New
   >(
-    set<Rec<'merged', Replace<Out, V>>>()({
+    set<Rec<'merged', ReadyForExtra>>()({
       merged: ['merged', set<V>()(mergeOldWithNew)],
     }),
   )
 
   type Update<R, X, C = unknown, Subset extends X = X> = UpdaterHKT<R, R, X, C, never, Subset>
-  const gidPath: Expr<Grp, V_Grp> = root<V_Grp>().of(gid).expr()
 
-  type ExtraAndId = ID & TS & Extra
-  type InsertReady = Replace<ReadyForMerge, ND>
-  type DiscardReady = Replace<ReadyForMerge, IsDeleted>
-  type ExtraAndIdHKT = MergeHKT<
-    Extra,
-    ID & TS,
-    Update<V_Grp, Extra>,
-    Update<V_Grp, ID & TS>
-  >
-  const mapId = <K extends string, F extends HKT<K>, X>(
-    k: AsLiteral<K>,
-    v: App<F, K>,
-  ): MapO<RORec<K, X>, F> => map1(k, v)
-
-  const F1: MapO<ID & TS, Update<V_Grp, ID & TS>> = {
-    _id: ['_id', to(idPrefix ? concat(val(idPrefix), rand) : rand)],
-    touchedAt: ['touchedAt', to(current)],
+  const whenMatchedStages = <X extends TS>(fields: ExprsExact<X, ReadyForExtra>) => {
+    type Merged = Replace<ReadyForExtra, X>
+    const updater = set<X>()<ReadyForExtra, ReadyForExtra, New>(
+      mapExact0<X, MappedHKT<X, ExprHKT<ReadyForExtra>>, Update<ReadyForExtra, X>>(fields, to),
+    )
+    return link<Out, New>()
+      .with<O, OldAndNew>(
+        $replaceWith_(
+          field({
+            old: ['old', root<Out>().expr()],
+            merged: ['merged', root<Out>().expr()],
+          }),
+        ),
+      )
+      .with<O, OldAndNew<ReadyForExtra>>(mergeAggregates)
+      .with<O, OldAndNew<Merged>>(
+        unsafe$set_<O, OldAndNew<ReadyForExtra>, OldAndNew<Merged>, New>(
+          set<Rec<'merged', Merged>>()({
+            merged: [
+              'merged',
+              subUpdater<OldAndNew<ReadyForExtra>, ReadyForExtra, ReadyForExtra, Merged, New>(
+                updater,
+                root<OldAndNew<ReadyForExtra>>().of('merged'),
+              ),
+            ],
+          }),
+        ),
+      )
+      .with<O, Out | Merged>(getWhenMatched<Out, Merged>(out.whenNotMatched, null)).stages
   }
-  const F2: MapO<RORec<GID, Grp>, Update<V_Grp, RORec<GID, Grp>>> = mapId<
-    GID,
-    Update<V_Grp, RORec<GID, Grp>>,
-    Grp
-  >(gid, to(gidPath))
-  const extraAndId: MapO<ExtraAndId, ExtraAndIdHKT> = spread0<
-    Extra,
-    ID & TS,
-    Update<V_Grp, Extra>,
-    Update<V_Grp, ID & TS>
-  >(
-    mapExact0<Extra, MappedHKT<Extra, ExprHKT<V_Grp>>, Update<V_Grp, Extra>>(extra, to),
-    F1,
-  )
-  const extraIdAndGroup = spread0<
-    ExtraAndId,
-    RORec<GID, Grp>,
-    ExtraAndIdHKT,
-    Update<V_Grp, RORec<GID, Grp>>
-  >(extraAndId, F2)
-  const addExtraAndMerge = extraIdAndGroup as MapO<ReadyForMerge, Update<V_Grp, ReadyForMerge>>
 
-  const addTSAndExtra: MapO<Extra, Update<ReadyForExtra, Extra, New>> = {
-    ...mapExact0<Extra, MappedHKT<Extra, ExprHKT<ReadyForExtra>>, Update<ReadyForExtra, Extra>>(
-      e,
-      to,
+  const touched: ExprsExact<TS, ReadyForExtra> = { touchedAt: ['touchedAt', current] }
+  const keepStages = () =>
+    whenMatchedStages<Touched<EE, VV, GG>>(spread<Extra, TS, ExprHKT<ReadyForExtra>>(e, touched))
+
+  const stamp: ExprsExact<TS & ID, V_Grp> = {
+    _id: ['_id', idPrefix ? concat(val(idPrefix), rand) : rand],
+    touchedAt: ['touchedAt', current],
+  }
+  const ownStamp = omitExact<TS & ID, ExprHKT<V_Grp>, GID>(
+    stamp,
+    (k): k is StrKey<Stamp<GG>> => k !== gid,
+  )
+  const ready = $replaceWith_<V_Grp, ReadyForMerge>(
+    mergeObjects<V_Grp & O<Stamp<GG>>, O<Extra>, V_Grp>(
+      mergeObjects<V_Grp, O<Stamp<GG>>, V_Grp>(
+        root<V_Grp>().expr(),
+        field<Stamp<GG>, V_Grp>(ownStamp),
+      ),
+      field<Extra, V_Grp>(extra),
     ),
-    ...(out.whenNotMatched === 'insert' ? { deletedAt: ['deletedAt', to(nil)] } : {}),
-    touchedAt: ['touchedAt', to(current)],
-  }
-
-  type ReadyForExtra = Replace<Out, V>
-  type ReadyForWhenMatched = MatchedReady<Out, VV, GG, EE>
-
-  const updater = set<Extra>()<ReadyForExtra, ReadyForExtra, New>(addTSAndExtra) as Updater<
-    ReadyForExtra,
-    ReadyForExtra,
-    ReadyForWhenMatched,
-    New
-  >
-
-  type In = MatchedIn<Out, VV, GG, EE>
-
-  type WhenMatched = RawStages<
-    O,
-    Rec<'old', Out> & Rec<'merged', ReadyForWhenMatched>,
-    Out | ReadyForWhenMatched
-  >
-  const whenMatched: WhenMatched = getWhenMatched<Out, ReadyForWhenMatched>(
-    out.whenNotMatched,
-    null,
-  )
-
-  const whenMatchedStages = link<Out, New>()
-    .with<O, OldAndNew>(
-      $replaceWith_(
-        field({
-          old: ['old', root<Out>().expr()],
-          merged: ['merged', root<Out>().expr()],
-        }),
-      ),
-    )
-    .with<O, OldAndNew<ReadyForExtra>>(mergeAggregates)
-    .with<O, OldAndNew<ReadyForWhenMatched>>(
-      unsafe$set_<O, OldAndNew<ReadyForExtra>, OldAndNew<ReadyForWhenMatched>, New>(
-        set<Rec<'merged', ReadyForWhenMatched>>()({
-          merged: ['merged', subUpdater(updater, root<OldAndNew<ReadyForExtra>>().of('merged'))],
-        }),
-      ),
-    )
-    .with<O, In>(whenMatched).stages
-
-  const ready = unsafe$set_<O, V_Grp, ReadyForMerge>(
-    set<ReadyForMerge>()<V_Grp, V_Grp>(addExtraAndMerge),
   )
   const stages = link<V_Grp>().with<unknown, ReadyForMerge>(ready)
 
   if (out.whenNotMatched === 'insert') {
-    const insertMarker = unsafe$set_<O, ReadyForMerge, InsertReady>(
-      set<ND>()<ReadyForMerge, ReadyForMerge>({
-        deletedAt: [
-          'deletedAt',
-          to<ReadyForMerge, null, unknown, Get<ReadyForMerge, 'deletedAt'>>(nil),
-        ],
-      }),
+    const insertMarker = $replaceWith_<ReadyForMerge, InsertReady>(
+      mergeObjects<ReadyForMerge, O<ND>, ReadyForMerge>(
+        root<ReadyForMerge>().expr(),
+        field<ND, ReadyForMerge>({ deletedAt: ['deletedAt', nil] }),
+      ),
     )
+    const revived: ExprsExact<TS & ND, ReadyForExtra> = {
+      touchedAt: ['touchedAt', current],
+      deletedAt: ['deletedAt', nil],
+    }
     return stages
       .with<unknown, InsertReady>(insertMarker)
       .with<unknown, 'out'>(
-        $merge_<InsertReady, Out, New, In>({
+        $merge_<InsertReady, Out, New, Out | MatchedInsert<Out, VV, GG, EE>>({
           into: out.into,
           whenNotMatched: 'insert',
           on: root<Out | InsertReady>().of(gid),
-          vars: {
-            new: [
-              'new',
-              root<InsertReady>().expr() as Expr<ReadyForMerge, InsertReady>,
-            ],
-          },
+          vars: { new: ['new', root<InsertReady>().expr()] },
           stages: 'ctx',
-          whenMatched: whenMatchedStages,
+          whenMatched: whenMatchedStages<TouchedInsert<EE, VV, GG>>(
+            spread<Extra, TS & ND, ExprHKT<ReadyForExtra>>(e, revived),
+          ),
         }),
       ).stages
   }
 
   if (out.whenNotMatched === 'discard') {
-    const discardMarker = unsafe$set_<O, ReadyForMerge, DiscardReady>(
-      set<IsDeleted>()<ReadyForMerge, ReadyForMerge>({
-        deletedAt: [
-          'deletedAt',
-          to<ReadyForMerge, IsDeleted['deletedAt'], unknown, Get<ReadyForMerge, 'deletedAt'>>(
-            now(),
-          ),
-        ],
-      }),
+    const discardMarker = $replaceWith_<ReadyForMerge, DiscardReady>(
+      mergeObjects<ReadyForMerge, O<IsDeleted>, ReadyForMerge>(
+        root<ReadyForMerge>().expr(),
+        field<IsDeleted, ReadyForMerge>({ deletedAt: ['deletedAt', now()] }),
+      ),
     )
     return stages
       .with<unknown, DiscardReady>(discardMarker)
       .with<unknown, 'out'>(
-        $merge_<DiscardReady, Out, New, In>({
+        $merge_<DiscardReady, Out, New, Out | MatchedKeep<Out, VV, GG, EE>>({
           into: out.into,
           whenNotMatched: 'insert',
           on: root<Out | DiscardReady>().of(gid),
-          vars: {
-            new: [
-              'new',
-              root<DiscardReady>().expr() as Expr<ReadyForMerge, DiscardReady>,
-            ],
-          },
+          vars: { new: ['new', root<DiscardReady>().expr()] },
           stages: 'ctx',
-          whenMatched: whenMatchedStages,
+          whenMatched: keepStages(),
         }),
       ).stages
   }
 
   return stages.with<unknown, 'out'>(
-    $merge_<ReadyForMerge, Out, New, In>({
+    $merge_<ReadyForMerge, Out, New, Out | MatchedKeep<Out, VV, GG, EE>>({
       into: out.into,
       whenNotMatched: 'fail',
       on: root<Out | ReadyForMerge>().of(gid),
       vars: { new: ['new', root<ReadyForMerge>().expr()] },
       stages: 'ctx',
-      whenMatched: whenMatchedStages,
+      whenMatched: keepStages(),
     }),
   ).stages
 }

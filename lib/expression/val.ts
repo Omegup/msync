@@ -3,7 +3,6 @@ import type { Arr, ConstHKT, N, O, StrKey, jsonItem, notObj, rawItem } from '../
 import { ctx } from '../field'
 import type { Expr } from '../types'
 import { mapExactToObject } from '../utils/map-object'
-import { $reduce } from './array'
 import { floor, multiply } from './arith'
 import type { ExprHKT, ExprsExact } from './concat'
 import { $substr, concat } from './concat'
@@ -27,18 +26,25 @@ export const current: Expr<Timestamp, unknown> = asExpr({
 export const $rand: Expr<number, unknown> = asExpr({
   raw: () => asExprRaw<number, unknown, unknown>({ $rand: {} }),
 })
-export const rand = $reduce<number, string, unknown, unknown>(
-  range(val(0), val(17)),
-  val(''),
-  concat(
-    ctx<string>()('value').expr(),
-    $substr(
-      val('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'),
-      floor(multiply($rand, val(62))),
-      val(1),
-    ),
-  ),
-)
+export const rand: Expr<string, unknown> = asExpr({
+  raw: f =>
+    asExprRaw<string, unknown, unknown>({
+      $reduce: {
+        input: range(val(0), val(17)).raw(f).get(),
+        initialValue: val('').raw(f).get(),
+        in: concat(
+          ctx<string>()('value').expr(),
+          $substr(
+            val('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'),
+            floor(multiply($rand, val(62))),
+            val(1),
+          ),
+        )
+          .raw(f)
+          .get(),
+      },
+    }),
+})
 export const $let = <T, D, C, V extends object>(
   vars: ExprsExact<V, D, C>,
   inExpr: Expr<T, D, C & V>,
@@ -66,7 +72,7 @@ export const $getField: {
     raw: f =>
       asExprRaw({
         $getField: {
-          field: typeof field === 'string' ? field : field.raw(f).get(),
+          field: typeof field === 'string' ? field : { $concat: [field.raw(f).get()] },
           input: expr.raw(f).get(),
         },
       }),
