@@ -18,7 +18,7 @@ import { current, nil, val } from '../../../expression/val'
 import { ctx, root } from '../../../field'
 import type { DeletedAt, IsDeleted, Model, RawStages, TS } from '../../../types'
 import type { FieldMergeHKT, Merges } from '../../../types/accumulator'
-import { set, subUpdater, to, type UpdaterHKT } from '../../../update/updater'
+import { set, subUpdater, to, type UpdaterHKT, type UpdaterQHKT } from '../../../update/updater'
 import { mapExact0, omitExact, spread, type MapO, type MappedHKT } from '../../../utils/map-object'
 import { $replaceWith_, unsafe$set_ } from '../../mongo-stages'
 import { $merge_ } from '../../out'
@@ -139,8 +139,9 @@ export const subMerge = <
   GG extends string,
   EE = {},
   Out extends Loose<Grp, VV, GG> = Loose<Grp, VV, GG>,
+  K extends StrKey<V<VV, GG>> = StrKey<V<VV, GG>>,
 >(
-  merges: Merges<V<VV, GG>>,
+  merges: Merges<V<VV, GG>, K>,
   out: SubMergeOut<Grp, VV, GG, EE, Out>,
   gid: AsLiteral<GI<GG>>,
   // ExprsExact<Extra, V_Grp>
@@ -161,10 +162,11 @@ export const subMerge = <
 
   const e: ExprsExact<Extra, ReadyForExtra> = extra
   type OldAndNew<T = Out> = Rec<'old', Out> & Rec<'merged', T>
-  const mergeOldWithNew: MapO<V, UpdaterHKT<OldAndNew, Out, V, New, never>> = mapExact0<
+  const mergeOldWithNew: MapO<V, UpdaterQHKT<OldAndNew, Out, V, K, New, never>, K> = mapExact0<
     V,
     MappedHKT<V, FieldMergeHKT>,
-    UpdaterHKT<OldAndNew, Out, V, New, never>
+    UpdaterQHKT<OldAndNew, Out, V, K, New, never>,
+    K
   >(merges, (merge, k) =>
     to(
       first
@@ -183,7 +185,7 @@ export const subMerge = <
     New
   >(
     set<Rec<'merged', ReadyForExtra>>()({
-      merged: ['merged', set<V>()(mergeOldWithNew)],
+      merged: ['merged', set<V, K>()(mergeOldWithNew)],
     }),
   )
 

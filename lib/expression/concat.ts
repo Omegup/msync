@@ -171,24 +171,32 @@ export interface ExprHKT<D, C = unknown, F extends HKT = IdHKT> extends HKT<unkn
   readonly out: Expr<App<F, I<unknown, this>>, D, C>
 }
 
-export type ExprsExact<T, D, C = unknown, F extends HKT = IdHKT> = Exact<T, ExprHKT<D, C, F>>
+export type ExprsExact<
+  T,
+  D,
+  C = unknown,
+  F extends HKT = IdHKT,
+  K extends StrKey<T> = StrKey<T>,
+> = Exact<T, ExprHKT<D, C, F>, K>
 export interface ExprsExactHKT<E, D, C = unknown, F extends HKT = IdHKT> extends HKT {
   readonly out: ExprsExact<E & I<unknown, this>, D, C, F>
 }
 
 export const fieldF =
   <F extends HKT>() =>
-  <T extends object, D, C = unknown>(exprs: ExprsExact<T, D, C, F>) =>
+  <T extends object, D, C = unknown, K extends StrKey<T> = StrKey<T>>(
+    exprs: ExprsExact<T, D, C, F, K>,
+  ) =>
     Object.keys(exprs).length
-      ? asExpr<O<{ [K in keyof T]: App<F, T[K]> }>, D, C>({
+      ? asExpr<O<{ [P in keyof T]: App<F, T[P]> }>, D, C>({
           raw: f =>
             asExprRaw(
-              mapExactToObject<T, ExprHKT<D, C, F>, ConstHKT<rawItem>>(exprs, e => e.raw(f).get()),
+              mapExactToObject<T, ExprHKT<D, C, F>, ConstHKT<rawItem>, K>(exprs, e => e.raw(f).get()),
             ),
         })
-      : asExpr<O<{ [K in keyof T]: App<F, T[K]> }>, D, C>(
+      : asExpr<O<{ [P in keyof T]: App<F, T[P]> }>, D, C>(
           val(safeNarrow<RawObj>()({})),
         )
-export const field: <T extends object, D, C = unknown>(
-  exprs: ExprsExact<T, D, C>,
+export const field: <T extends object, D, C = unknown, K extends StrKey<T> = StrKey<T>>(
+  exprs: ExprsExact<T, D, C, IdHKT, K>,
 ) => Expr<O<T>, D, C> = fieldF<IdHKT>()

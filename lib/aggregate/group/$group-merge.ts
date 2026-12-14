@@ -46,11 +46,17 @@ export const $groupMerge = <
       G extends Record<StrKey<O & Omit<V, Denied<GI<GG>>>>, unknown>,
       Val extends Record<StrKey<O & Omit<V, Denied<GI<GG>>>>, unknown>,
     >(
-      opened: DeltaAccumulatorsX<T, StrKey<O & Omit<V, Denied<GI<GG>>>>, O & Omit<V, Denied<GI<GG>>>, G, Val>,
+      opened: DeltaAccumulatorsX<
+        T,
+        StrKey<O & Omit<V, Denied<GI<GG>>>>,
+        O & Omit<V, Denied<GI<GG>>>,
+        G,
+        Val
+      >,
     ) =>
       finish(
         subGroup<T, Grp, O & Omit<V, Denied<GI<GG>>>, G, Val>(id, opened),
-        mergesOf<O & Omit<V, Denied<GI<GG>>>, G, Val>(opened),
+        mergesOf<StrKey<O & Omit<V, Denied<GI<GG>>>>, O & Omit<V, Denied<GI<GG>>>, G, Val>(opened),
         out,
         gid,
         extra,

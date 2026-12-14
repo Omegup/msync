@@ -103,7 +103,10 @@ export const $unwind1 =
   }
 
 export const $group1 =
-  <T extends O, ID, V extends O, C>(id: Expr<ID, T, C>, args: Accumulators<T, V, C>) =>
+  <T extends O, ID, V extends O, C, K extends StrKey<V> = StrKey<V>>(
+    id: Expr<ID, T, C>,
+    args: Accumulators<T, V, C, K>,
+  ) =>
   <F extends HKT<O, O>>(
     f: <T extends O>() => Field<App<F, T>, T>,
   ): RawStages<O, App<F, T>, Rec<'_id', ID> & V, C, 1> =>
@@ -111,7 +114,7 @@ export const $group1 =
       {
         $group: {
           _id: id.raw(f()).get(),
-          ...mapExactToObject<V, AccumulatorHKT<T, C>, ConstHKT<RawObj>>(args, v => v.raw(f<T>())),
+          ...mapExactToObject<V, AccumulatorHKT<T, C>, ConstHKT<RawObj>, K>(args, v => v.raw(f<T>())),
         },
       },
     ])

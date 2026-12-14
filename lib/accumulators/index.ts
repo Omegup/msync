@@ -368,11 +368,11 @@ export const $dictOn = <In extends O, K extends string = string>(
 const foldKeys = <D extends O, Grp extends notArr, F extends string, K extends string>(
   fieldName: AsLiteral<F>,
   grouped: RawStages<unknown, Delta<D>, SumRow<Grp, K>>,
-): GroupChain<D, Grp, Rec<F, Count<K>>, Rec<F, Arr<CountPair<K>>>, Rec<F, CountPair<K>>> => {
+): GroupChain<D, Grp, Rec<F, Count<K>>, Rec<F, Arr<CountPair<K>>>, Rec<F, CountPair<K>>, F> => {
   type Doc = Pushed<Grp, K>
   type Out = Rec<'_id', Grp> & Rec<F, Count<K>>
   const rows = root<Doc>().of('rows').expr()
-  return asGroupChain<D, Grp, Rec<F, Count<K>>, Rec<F, Arr<CountPair<K>>>, Rec<F, CountPair<K>>>(
+  return asGroupChain<D, Grp, Rec<F, Count<K>>, Rec<F, Arr<CountPair<K>>>, Rec<F, CountPair<K>>, F>(
     link<Delta<D>>()
       .with<unknown, SumRow<Grp, K>>(grouped)
       .with<unknown, Doc>(

@@ -29,7 +29,12 @@ export interface AccumulatorHKT<T, C = unknown> extends HKT<unknown> {
   readonly out: Accumulator<T, I<unknown, this>, C>
 }
 
-export type Accumulators<T, V extends object, C = unknown> = Exact<V, AccumulatorHKT<T, C>>
+export type Accumulators<
+  T,
+  V extends object,
+  C = unknown,
+  K extends StrKey<V> = StrKey<V>,
+> = Exact<V, AccumulatorHKT<T, C>, K>
 
 export type AccumulatorsRoot<Acc extends Accumulators<never, PRRec<string, jsonItem>, never>> =
   Acc extends Accumulators<infer T extends O, PRRec<string, jsonItem>, never> ? T : never
@@ -54,7 +59,11 @@ export interface FieldMergeHKT extends HKT<unknown> {
 }
 
 /** Merge fns accumulated across group steps. Keys are stored fields. */
-export type Merges<V extends object> = Exact<V, FieldMergeHKT>
+export type Merges<V extends object, K extends StrKey<V> = StrKey<V>> = Exact<
+  V,
+  FieldMergeHKT,
+  K
+>
 export type MergeOp<T> = {
   /** Input must be ctx-unknown (document fields only — no `$let` / `ctx` bindings). */
   merge: FieldMerge<T>
@@ -110,7 +119,11 @@ export interface DeltaAccumulatorHKT<Doc, V extends object> extends HKT<StrKey<V
 }
 
 /** Packed per-field delta bag (legacy API). */
-export type DeltaAccumulators<Doc, V extends object> = MapO<V, DeltaAccumulatorHKT<Doc, V>>
+export type DeltaAccumulators<
+  Doc,
+  V extends object,
+  K extends StrKey<V> = StrKey<V>,
+> = MapO<V, DeltaAccumulatorHKT<Doc, V>, K>
 
 /** Unpacked per-field delta bag (chain API): stored `V`, grouped `G`, value `Val`. */
 export interface DeltaAccumulatorsXHKT<
@@ -155,43 +168,40 @@ export type BoundExprs<
 > = MapK<K, BoundExprHKT<In, K, V, G, Val>>
 
 /** Value-level op bag carried across chain steps (for `$same` / `$dict` reuse). */
-export interface GroupOpHKT<V extends object, G extends object, Val extends object>
-  extends HKT<StrKey<V>> {
-  readonly out: GroupOp<
-    Val[I<StrKey<V>, this> & StrKey<Val>],
-    V[I<StrKey<V>, this>],
-    G[I<StrKey<V>, this> & StrKey<G>]
-  >
+export interface GroupOpHKT<
+  K extends string,
+  V extends Record<K, unknown>,
+  G extends Record<K, unknown>,
+  Val extends Record<K, unknown>,
+> extends HKT<K> {
+  readonly out: GroupOp<Val[I<K, this>], V[I<K, this>], G[I<K, this>]>
 }
 
-export type GroupOps<V extends object, G extends object, Val extends object> = MapO<
-  V,
-  GroupOpHKT<V, G, Val>
->
+export type GroupOps<
+  K extends string,
+  V extends Record<K, unknown>,
+  G extends Record<K, unknown>,
+  Val extends Record<K, unknown>,
+> = MapK<K, GroupOpHKT<K, V, G, Val>>
 
 export interface BoundOpHKT<
   In,
-  V extends object,
-  G extends object,
-  Val extends object,
+  K extends string,
+  V extends Record<K, unknown>,
+  G extends Record<K, unknown>,
+  Val extends Record<K, unknown>,
   NGrp extends notArr,
   OldGrp extends notArr,
-> extends HKT<StrKey<V>> {
-  readonly out: BoundOp<
-    In,
-    V[I<StrKey<V>, this>],
-    G[I<StrKey<V>, this> & keyof G],
-    Val[I<StrKey<V>, this> & keyof Val],
-    NGrp,
-    OldGrp
-  >
+> extends HKT<K> {
+  readonly out: BoundOp<In, V[I<K, this>], G[I<K, this>], Val[I<K, this>], NGrp, OldGrp>
 }
 
 export type BoundOps<
   In,
-  V extends object,
-  G extends object,
-  Val extends object,
+  K extends string,
+  V extends Record<K, unknown>,
+  G extends Record<K, unknown>,
+  Val extends Record<K, unknown>,
   NGrp extends notArr,
   OldGrp extends notArr,
-> = MapO<V, BoundOpHKT<In, V, G, Val, NGrp, OldGrp>>
+> = MapK<K, BoundOpHKT<In, K, V, G, Val, NGrp, OldGrp>>

@@ -45,12 +45,12 @@ const rawSet = <R, Old extends notArr, C, V, K extends keyof Old, KV extends Str
 }
 
 export const set =
-  <V>() =>
+  <V, KV extends StrKey<V> = StrKey<V>>() =>
   <R, Old extends notArr, C = unknown, K extends keyof Old = never>(
-    fields: MapO<V, UpdaterHKT<R, Old, V, C, K>>,
+    fields: MapO<V, UpdaterQHKT<R, Old, V, KV, C, K>, KV>,
   ): Updater<R, Old, O & Omit<Old, StrKey<V>> & V, C> &
     Updater<R, Arr<Old>, Arr<Omit<Old, StrKey<V>> & V>, C> => ({
-    raw: rawSet(fields),
+    raw: rawSet<R, Old, C, V, K, KV>(fields),
   })
 
 export const setQ = <VV, Q extends O>() => {

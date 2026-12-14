@@ -1,4 +1,4 @@
-import type { ConstHKT, Exclude, Omit } from '../../../types'
+import type { ConstHKT, Exclude, IdHKT, Omit } from '../../../types'
 import type { AsLiteral, O, RORec, Rec, StrKey, notArr } from '../../../types/json'
 import { field, type ExprHKT, type ExprsExact } from '../../expression/concat'
 import { mergeObjects } from '../../expression/array'
@@ -6,7 +6,6 @@ import { map1 } from '../../utils/json'
 import { root, type Field } from '../../field'
 import type { Delta, Expr, RawStages, StreamRunnerParam, TS } from '../../types'
 import type {
-  Accumulator,
   BoundOpHKT,
   BoundOps,
   DeltaAccumulatorsX,
@@ -20,31 +19,35 @@ import type {
 } from '../../types/accumulator'
 import {
   mapExact,
-  mapExact0,
+  mapExact1,
   mapExactToObject,
-  mapExactToObject0,
+  mapExactToObject1,
   omitExact,
 } from '../../utils/map-object'
-import type { HKT, I } from '../../../types'
 import { $group_, $replaceWith_ } from '../mongo-stages'
 import { concatStages, link } from '../prefix'
-import { mergesOf, subGroup } from './utils/sub-group'
+import {
+  groupDoc,
+  mergesOf,
+  subGroup,
+  type GroupAccHKT,
+  type MapFnHKT,
+  type StoredExprHKT,
+} from './utils/sub-group'
 import type { Extra, Loose, Reserved, SubMergeOut, V_Grp } from './utils/sub-merge'
 import { subMerge } from './utils/sub-merge'
-
-type Same<V extends O> = Omit<V, never>
 
 type GI<GG> = Exclude<GG, keyof TS>
 type Fields<VV, GG extends string> = Omit<VV, Reserved | GI<GG>>
 
 /** Drop the merge fns of the reserved fields and the group key; `finish` owns those fields. */
-const fieldMerges = <V extends O, GG extends string>(
-  merges: Merges<V>,
+const fieldMerges = <V extends O, GG extends string, K extends StrKey<V> = StrKey<V>>(
+  merges: Merges<V, K>,
   gid: AsLiteral<GI<GG>>,
-): Merges<Fields<V, GG>> =>
-  omitExact<V, FieldMergeHKT, Reserved | GI<GG>>(
+): Merges<Fields<V, GG>, K & StrKey<Fields<V, GG>>> =>
+  omitExact<V, FieldMergeHKT, Reserved | GI<GG>, K, K & StrKey<Fields<V, GG>>>(
     merges,
-    (k): k is StrKey<Fields<V, GG>> =>
+    (k): k is K & StrKey<Fields<V, GG>> =>
       k !== '_id' && k !== 'touchedAt' && k !== 'deletedAt' && k !== gid,
   )
 
@@ -55,66 +58,45 @@ const copyWithGroupId = <
   GID extends string,
   FD extends O,
   D extends Rec<'_id', Grp> & FD,
+  K extends StrKey<V> = StrKey<V>,
 >(
   gid: AsLiteral<GID>,
-  fields: ExprsExact<V, FD>,
+  fields: ExprsExact<V, FD, unknown, IdHKT, K>,
 ): Expr<Rec<GID, Grp> & V, D> =>
   mergeObjects<O<V>, Rec<GID, Grp>, D>(
-    field<V, FD>(fields),
+    field<V, FD, unknown, K>(fields),
     field<RORec<GID, Grp>, D>(map1(gid, root<D>().of('_id').expr())),
   )
-
-const groupDoc = <D, Grp, S extends object>(
-  id: Expr<Grp, D>,
-  fields: ExprsExact<S, D>,
-): Expr<Rec<'_id', Grp> & O<S>, D> =>
-  mergeObjects<Rec<'_id', Grp>, O<S>, D>(
-    field<RORec<'_id', Grp>, D>({ _id: ['_id', id] }),
-    field<S, D>(fields),
-  )
-
-interface GroupAccHKT<In, V extends O, G extends object> extends HKT<StrKey<V>> {
-  readonly out: Accumulator<In, G[I<StrKey<V>, this> & keyof G]>
-}
-
-interface MapFnHKT<V extends O, G extends object> extends HKT<StrKey<V>> {
-  readonly out: <D, C = unknown>(
-    grouped: Expr<G[I<StrKey<V>, this> & keyof G], D, C>,
-  ) => Expr<V[I<StrKey<V>, this>], D, C>
-}
-
-interface StoredExprHKT<Row, V extends O> extends HKT<StrKey<V>> {
-  readonly out: Expr<V[I<StrKey<V>, this>], Row>
-}
 
 /** One $group over a stats doc, then each field's map to the stored value. */
 const statsGroup = <
   In extends O,
   Grp extends notArr,
-  V extends O,
-  G extends Record<StrKey<V>, unknown>,
-  Val extends Record<StrKey<V>, unknown>,
+  V extends Rec<K>,
+  G extends Rec<K>,
+  Val extends Record<K, unknown>,
   OldGrp extends notArr,
+  K extends string,
 >(
   id: Expr<Grp, In>,
-  args: BoundOps<In, V, G, Val, Grp, OldGrp>,
-): RawStages<unknown, In, Rec<'_id', Grp> & O<V>> => {
-  type Grouped = O<{ [K in keyof V & string]: G[K & keyof G] }>
+  args: BoundOps<In, K, V, G, Val, Grp, OldGrp>,
+): RawStages<unknown, In, Rec<'_id', Grp> & V> => {
+  type Grouped = G
   type Row = Rec<'_id', Grp> & Grouped
-  type Mapped = Rec<'_id', Grp> & O<V>
+  type Mapped = Rec<'_id', Grp> & V
   const row = root<Row>()
   const groupedFields = root<Grouped>()
-  const grouped = $group_<Grouped>()(
+  const grouped = $group_<Grouped, K>()(
     id,
-    mapExact0<V, BoundOpHKT<In, V, G, Val, Grp, OldGrp>, GroupAccHKT<In, V, G>>(args, d =>
+    mapExact1<K, BoundOpHKT<In, K, V, G, Val, Grp, OldGrp>, GroupAccHKT<In, K, G>>(args, d =>
       d.group(d.value),
     ),
   )
-  const maps = mapExactToObject0<V, BoundOpHKT<In, V, G, Val, Grp, OldGrp>, MapFnHKT<V, G>>(
+  const maps = mapExactToObject1<K, BoundOpHKT<In, K, V, G, Val, Grp, OldGrp>, MapFnHKT<K, V, G>>(
     args,
     d => d.map,
   )
-  const stored = mapExact0<V, BoundOpHKT<In, V, G, Val, Grp, OldGrp>, StoredExprHKT<Row, V>>(
+  const stored = mapExact1<K, BoundOpHKT<In, K, V, G, Val, Grp, OldGrp>, StoredExprHKT<Row, K, V>>(
     args,
     (_d, k) => maps[k](groupedFields.of(k).expr()),
   )
@@ -122,7 +104,7 @@ const statsGroup = <
     .with<unknown, Row>(grouped)
     .with<unknown, Mapped>(
       $replaceWith_<Row, Mapped>(
-        groupDoc<Row, Grp, V>(row.of<RORec<'_id', Grp>, '_id'>('_id').expr(), stored),
+        groupDoc<Row, Grp, V, K>(row.of<RORec<'_id', Grp>, '_id'>('_id').expr(), stored),
       ),
     ).stages
 }
@@ -134,32 +116,34 @@ const statsGroup = <
 export type GroupChain<
   T extends O,
   Grp extends notArr,
-  V extends O,
-  G extends Record<StrKey<V>, unknown>,
-  Val extends Record<StrKey<V>, unknown>,
+  V extends O & Record<K, unknown>,
+  G extends Record<K, unknown> = V,
+  Val extends Record<K, unknown> = V,
+  K extends string = StrKey<V>,
 > = {
   stages: RawStages<unknown, Delta<T>, Rec<'_id', Grp> & V>
-  merges: Merges<V>
+  merges: Merges<V, K>
   /** Previous step's value-level ops (reuse via `$same` / `$dict`). */
-  ops: GroupOps<V, G, Val>
+  ops: GroupOps<K, V, G, Val>
   /**
    * Regroup. Exact `BoundOps` via `map1` — same shape as `$groupChain` (pin `NV`/`NG`/`NVal`
    * like `$groupChain<…, Spend0>` when inference cannot).
    */
   group<
     NGrp extends notArr,
-    NV extends O,
-    NG extends Record<StrKey<NV>, unknown>,
-    NVal extends Record<StrKey<NV>, unknown>,
+    NV extends Rec<NK>,
+    NG extends Rec<NK> = NV,
+    NVal extends Record<NK, unknown> = NV,
+    NK extends string = StrKey<NV>,
   >(
     nextId: <In>(id: Field<In, Grp>) => Expr<NGrp, In>,
     fields: <In>(
-      prev: BoundExprs<In, StrKey<V>, Same<V>, G, Val>,
+      prev: BoundExprs<In, K, V, G, Val>,
       id: Field<In, Grp>,
-    ) => BoundOps<In, NV, NG, NVal, NGrp, Grp>,
-  ): GroupChain<T, NGrp, O<NV>, NG, NVal>
+    ) => BoundOps<In, NK, NV, NG, NVal, NGrp, Grp>,
+  ): GroupChain<T, NGrp, NV, NG, NVal, NK>
   /** Apply a terminal (e.g. `mergeId(out, extra)`). */
-  then<R>(f: (chain: GroupChain<T, Grp, V, G, Val>) => R): R
+  then<R>(f: (chain: GroupChain<T, Grp, V, G, Val, K>) => R): R
 }
 
 export const finish = <
@@ -169,9 +153,10 @@ export const finish = <
   GG extends string,
   EE = {},
   Out extends Loose<Grp, VV, GG> = Loose<Grp, VV, GG>,
+  K extends StrKey<Fields<VV, GG>> = StrKey<Fields<VV, GG>>,
 >(
   stages: RawStages<unknown, Delta<T>, Rec<'_id', Grp> & Fields<VV, GG>>,
-  merges: Merges<Fields<VV, GG>>,
+  merges: Merges<Fields<VV, GG>, K>,
   out: SubMergeOut<Grp, VV, GG, EE, Out>,
   gid: AsLiteral<GI<GG>>,
   extra: ExprsExact<Extra<EE, VV, GG>, V_Grp<VV, GG, Grp>>,
@@ -180,11 +165,11 @@ export const finish = <
   type MF = Fields<VV, GG>
   type Doc = Rec<'_id', Grp> & MF
   const projection = $replaceWith_<Doc, Rec<GI<GG>, Grp> & MF>(
-    copyWithGroupId<MF, Grp, GI<GG>, O<MF>, Doc>(
+    copyWithGroupId<MF, Grp, GI<GG>, O<MF>, Doc, K>(
       gid,
-      mapExact<MF, FieldMergeHKT, ExprHKT<O<MF>>>(
+      mapExact<MF, FieldMergeHKT, ExprHKT<O<MF>>, K>(
         merges,
-        <P extends StrKey<MF>>(_merge: FieldMerge<MF[P]>, k: P) => root<O<MF>>().of(k).expr(),
+        <P extends K>(_merge: FieldMerge<MF[P]>, k: P) => root<O<MF>>().of(k).expr(),
       ),
     ),
   )
@@ -194,7 +179,7 @@ export const finish = <
         .with<unknown, Doc>(stages)
         .with<unknown, Rec<GI<GG>, Grp> & MF>(projection)
         .with<unknown, 'out'>(
-          subMerge<Grp, VV, GG, EE, Out>(merges, out, gid, extra, idPrefix, first),
+          subMerge<Grp, VV, GG, EE, Out, K>(merges, out, gid, extra, idPrefix, first),
         ).stages,
     teardown: c =>
       c<Out, 'updateMany'>({
@@ -209,7 +194,7 @@ export const finish = <
                   extra,
                   () => 1,
                 ),
-                ...mapExactToObject<MF, FieldMergeHKT, ConstHKT<1>>(merges, () => 1),
+                ...mapExactToObject<MF, FieldMergeHKT, ConstHKT<1>, K>(merges, () => 1),
               }),
             },
             ...(out.whenNotMatched === 'insert'
@@ -225,55 +210,55 @@ export const finish = <
 
 const prevExprs = <
   In extends O & V,
-  V extends O,
-  G extends Record<StrKey<V>, unknown>,
-  Val extends Record<StrKey<V>, unknown>,
+  V extends O & Record<K, unknown>,
+  G extends Record<K, unknown>,
+  Val extends Record<K, unknown>,
+  K extends string,
 >(
-  ops: GroupOps<V, G, Val>,
-): BoundExprs<In, StrKey<V>, Same<V>, G, Val> =>
-  mapExact0<V, GroupOpHKT<V, G, Val>, BoundExprHKT<In, StrKey<V>, Same<V>, G, Val>>(
-    ops,
-    (op, k) => ({
-      ...op,
-      expr: root<In & Rec<typeof k, V[typeof k]>>().of(k).expr(),
-    }),
-  )
+  ops: GroupOps<K, V, G, Val>,
+): BoundExprs<In, K, V, G, Val> =>
+  mapExact1<K, GroupOpHKT<K, V, G, Val>, BoundExprHKT<In, K, V, G, Val>>(ops, (op, k) => ({
+    ...op,
+    expr: root<In & Rec<typeof k, V[typeof k]>>().of(k).expr(),
+  }))
 
 const groupChain = <
   T extends O,
   Grp extends notArr,
-  V extends O,
-  G extends Record<StrKey<V>, unknown>,
-  Val extends Record<StrKey<V>, unknown>,
+  V extends O & Record<K, unknown>,
+  G extends Record<K, unknown>,
+  Val extends Record<K, unknown>,
+  K extends string,
 >(
   stages: RawStages<unknown, Delta<T>, Rec<'_id', Grp> & V>,
-  ops: GroupOps<V, G, Val>,
-): GroupChain<T, Grp, V, G, Val> => {
-  const self: GroupChain<T, Grp, V, G, Val> = {
+  ops: GroupOps<K, V, G, Val>,
+): GroupChain<T, Grp, V, G, Val, K> => {
+  const self: GroupChain<T, Grp, V, G, Val, K> = {
     stages,
-    merges: mergesOf<V, G, Val>(ops),
+    merges: mergesOf<K, V, G, Val>(ops),
     ops,
     group<
       NGrp extends notArr,
-      NV extends O,
-      NG extends Record<StrKey<NV>, unknown>,
-      NVal extends Record<StrKey<NV>, unknown>,
+      NV extends Rec<NK>,
+      NG extends Rec<NK> = NV,
+      NVal extends Record<NK, unknown> = NV,
+      NK extends string = StrKey<NV>,
     >(
       nextId: <In>(id: Field<In, Grp>) => Expr<NGrp, In>,
       fields: <In>(
-        prev: BoundExprs<In, StrKey<V>, Same<V>, G, Val>,
+        prev: BoundExprs<In, K, V, G, Val>,
         id: Field<In, Grp>,
-      ) => BoundOps<In, NV, NG, NVal, NGrp, Grp>,
+      ) => BoundOps<In, NK, NV, NG, NVal, NGrp, Grp>,
     ) {
       type In = Rec<'_id', Grp> & V
       const idField = root<In>().of('_id')
-      const bound = fields(prevExprs<In, V, G, Val>(ops), idField)
-      return groupChain<T, NGrp, O<NV>, NG, NVal>(
-        concatStages(stages, statsGroup<In, NGrp, NV, NG, NVal, Grp>(nextId(idField), bound)),
+      const bound = fields(prevExprs<In, V, G, Val, K>(ops), idField)
+      return groupChain<T, NGrp, NV, NG, NVal, NK>(
+        concatStages(stages, statsGroup<In, NGrp, NV, NG, NVal, Grp, NK>(nextId(idField), bound)),
         bound,
       )
     },
-    then<R>(f: (chain: GroupChain<T, Grp, V, G, Val>) => R) {
+    then<R>(f: (chain: GroupChain<T, Grp, V, G, Val, K>) => R) {
       return f(self)
     },
   }
@@ -284,31 +269,34 @@ const groupChain = <
 export const $groupChain = <
   T extends O,
   Grp extends notArr,
-  V extends O,
-  G extends Record<StrKey<V>, unknown>,
-  Val extends Record<StrKey<V>, unknown>,
+  V extends O & Record<K, unknown>,
+  G extends Record<K, unknown> = V,
+  Val extends Record<K, unknown> = V,
+  K extends string = StrKey<V>,
 >(
   id: Expr<Grp, T>,
-  args: DeltaAccumulatorsX<T, StrKey<V>, Same<V>, G, Val>,
-): GroupChain<T, Grp, O<V>, G, Val> => groupChain(subGroup<T, Grp, V, G, Val>(id, args), args)
+  args: DeltaAccumulatorsX<T, K, V, G, Val>,
+): GroupChain<T, Grp, V, G, Val, K> =>
+  groupChain<T, Grp, V, G, Val, K>(subGroup<T, Grp, V, G, Val, K>(id, args), args)
 
 /** Curried terminal for `.then(mergeId(out, extra))`. */
 export const mergeId =
   <
     Grp extends notArr,
-    V extends O,
+    V extends O & Record<K, unknown>,
     EE = {},
     Out extends Loose<Grp, V, '_id'> = Loose<Grp, V, '_id'>,
+    K extends string = StrKey<V>,
   >(
     out: Extract<SubMergeOut<Grp, V, '_id', EE, Out>, { whenNotMatched: 'fail' }>['into'],
     extra: ExprsExact<Extra<EE, V, '_id'>, V_Grp<V, '_id', Grp>>,
   ) =>
-  <T extends O, G extends Record<StrKey<V>, unknown>, Val extends Record<StrKey<V>, unknown>>(
-    chain: GroupChain<T, Grp, V, G, Val>,
+  <T extends O, G extends Record<K, unknown>, Val extends Record<K, unknown>>(
+    chain: GroupChain<T, Grp, V, G, Val, K>,
   ) =>
-    finish<T, Grp, V, '_id', EE, Out>(
+    finish<T, Grp, V, '_id', EE, Out, K & StrKey<Fields<V, '_id'>>>(
       chain.stages,
-      fieldMerges<V, '_id'>(chain.merges, '_id'),
+      fieldMerges<V, '_id', K>(chain.merges, '_id'),
       { into: out, whenNotMatched: 'fail' },
       '_id',
       extra,
@@ -318,20 +306,21 @@ export const mergeId =
 export const mergeGroup =
   <
     Grp extends notArr,
-    V extends O,
+    V extends O & Record<K, unknown>,
     EE = {},
     Out extends Loose<Grp, V, '_grp'> = Loose<Grp, V, '_grp'>,
+    K extends string = StrKey<V>,
   >(
     out: Extract<SubMergeOut<Grp, V, '_grp', EE, Out>, { whenNotMatched: 'insert' }>['into'],
     extra: ExprsExact<Extra<EE, V, '_grp'>, V_Grp<V, '_grp', Grp>>,
     idPrefix = '',
   ) =>
-  <T extends O, G extends Record<StrKey<V>, unknown>, Val extends Record<StrKey<V>, unknown>>(
-    chain: GroupChain<T, Grp, V, G, Val>,
+  <T extends O, G extends Record<K, unknown>, Val extends Record<K, unknown>>(
+    chain: GroupChain<T, Grp, V, G, Val, K>,
   ) =>
-    finish<T, Grp, V, '_grp', EE, Out>(
+    finish<T, Grp, V, '_grp', EE, Out, K & StrKey<Fields<V, '_grp'>>>(
       chain.stages,
-      fieldMerges<V, '_grp'>(chain.merges, '_grp'),
+      fieldMerges<V, '_grp', K>(chain.merges, '_grp'),
       { into: out, whenNotMatched: 'insert' },
       '_grp',
       extra,
@@ -342,22 +331,23 @@ export const mergeGroup =
 export const mergeInto =
   <
     Grp extends notArr,
-    V extends O,
+    V extends O & Record<K, unknown>,
     GG extends string,
     EE = {},
     Out extends Loose<Grp, V, GG> = Loose<Grp, V, GG>,
+    K extends string = StrKey<V>,
   >(
     out: SubMergeOut<Grp, V, GG, EE, Out>,
     gid: AsLiteral<GI<GG>>,
     extra: ExprsExact<Extra<EE, V, GG>, V_Grp<V, GG, Grp>>,
     idPrefix = '',
   ) =>
-  <T extends O, G extends Record<StrKey<V>, unknown>, Val extends Record<StrKey<V>, unknown>>(
-    chain: GroupChain<T, Grp, V, G, Val>,
+  <T extends O, G extends Record<K, unknown>, Val extends Record<K, unknown>>(
+    chain: GroupChain<T, Grp, V, G, Val, K>,
   ) =>
-    finish<T, Grp, V, GG, EE, Out>(
+    finish<T, Grp, V, GG, EE, Out, K & StrKey<Fields<V, GG>>>(
       chain.stages,
-      fieldMerges<V, GG>(chain.merges, gid),
+      fieldMerges<V, GG, K>(chain.merges, gid),
       out,
       gid,
       extra,
