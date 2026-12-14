@@ -55,12 +55,13 @@ export const startOf = <D, C>(
   startDate: Expr<Date, D, C>,
   freq: Expr<'week' | 'day' | 'month' | 'year', D, C>,
   offset: Expr<number, D, C>,
+  period: Expr<number, D, C>,
 ): Expr<Date, D, C> =>
   asExpr<Date, D, C>({
     raw: f =>
       asExprRaw({
         $let: {
-          vars: { d: startDate.raw(f).get(), f: freq.raw(f).get(), i: offset.raw(f).get() },
+          vars: { d: startDate.raw(f).get(), f: freq.raw(f).get(), i: offset.raw(f).get(), p: period.raw(f).get() },
           in: {
             $switch: {
               branches: [
@@ -77,7 +78,7 @@ export const startOf = <D, C>(
                               if: {
                                 $lt: ['$$i', { $isoDayOfWeek: '$$d' }],
                               },
-                              then: 1,
+                              then: '$$p',
                               else: 0,
                             },
                           },
@@ -100,7 +101,7 @@ export const startOf = <D, C>(
                               if: {
                                 $lt: ['$$i', { $dayOfMonth: '$$d' }],
                               },
-                              then: 1,
+                              then: '$$p',
                               else: 0,
                             },
                           },
@@ -139,7 +140,7 @@ export const startOf = <D, C>(
                                   },
                                 ],
                               },
-                              then: 1,
+                              then: '$$p',
                               else: 0,
                             },
                           },
