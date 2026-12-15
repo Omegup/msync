@@ -1,5 +1,5 @@
 import type { O, RWCollection, ReadonlyCollection, Replace, jsonItem } from '../../types'
-import type { ExprsExact } from '../expression/concat'
+import type { ExprsExact } from '../expression/object'
 import { root, type Field } from '../field'
 import type { RawStages } from '../types'
 import { dbcoll } from '../utils/coll'

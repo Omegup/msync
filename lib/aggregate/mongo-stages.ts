@@ -1,4 +1,4 @@
-import type { Arr, IdHKT, O, Rec } from '../../types'
+import type { Arr, IdHKT, O, Rec, StrKey } from '../../types'
 import { root } from '../field'
 import type { Accumulators, Expr, LookupArgs, Query, RawStages } from '../types'
 import type { Updater } from '../update/updater'
@@ -35,12 +35,12 @@ export const $unwind_ = <T extends O, K extends s, U, Null extends null = never>
   $unwind1<T, K, U, Null>(k, includeNull)<IdHKT<O>>(root)
 
 export const $group_ =
-  <V extends O>() =>
+  <V extends O, K extends StrKey<V> = StrKey<V>>() =>
   <ID, T extends O, C = unknown>(
     id: Expr<ID, T, C>,
-    args: Accumulators<T, V, C>,
+    args: Accumulators<T, V, C, K>,
   ): RawStages<O, T, Rec<'_id', ID> & V, C, 1> =>
-    $group1<T, ID, V, C>(id, args)<IdHKT<O>>(root)
+    $group1<T, ID, V, C, K>(id, args)<IdHKT<O>>(root)
 
 export const $documents_ = <T extends O, C>(docs: Expr<Arr<T>, unknown, C>) =>
   $documents1(docs)<IdHKT<O>>(root)

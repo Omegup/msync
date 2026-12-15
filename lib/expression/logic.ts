@@ -1,9 +1,25 @@
-import type { App, HKT, O, PRRec, RawObj, U, Undef, jsonItem, rawItem } from '../../types'
+import type { App, ConstHKT, HKT, O, PRRec, RawObj, U, Undef, jsonItem, rawItem } from '../../types'
 import type { Field } from '../field'
 import type { BoolExpr, Expr } from '../types'
 import { safeNarrow } from '../utils/json'
+import { mapExactToObject } from '../utils/map-object'
 import { asBoolExpr, asExpr, asExprRaw } from './expr-base'
+import type { ExprHKT, ExprsExact } from './object'
 import { nil, val } from './val'
+
+export const $let = <T, D, C, V extends object>(
+  vars: ExprsExact<V, D, C>,
+  inExpr: Expr<T, D, C & V>,
+) =>
+  asExpr<T, D, C>({
+    raw: f =>
+      asExprRaw({
+        $let: {
+          vars: mapExactToObject<V, ExprHKT<D, C>, ConstHKT<rawItem>>(vars, v => v.raw(f).get()),
+          in: inExpr.raw(f).get(),
+        },
+      }),
+  })
 
 export const ite = (<T, D1, D2, C>(
   cond: BoolExpr<D1, D2, C>,

@@ -16,7 +16,7 @@ import type {
   doc,
   notArr,
 } from '../../../types'
-import { field, mergeExpr } from '../../expression/concat'
+import { field, mergeExpr } from '../../expression/object'
 import { $ifNull, eqTyped, ite } from '../../expression/logic'
 import { nil, val } from '../../expression/val'
 import { Field, root } from '../../field'

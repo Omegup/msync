@@ -12,7 +12,7 @@ import type {
 } from '../../types'
 import type { doc, ID, N, O, PRRec, rawItem, Rec, Replace, RORec, StrKey } from '../../types/json'
 import { mergeObjects, ne, notNull, now, or } from '../expression'
-import { field, type ExprHKT, type ExprsExact } from '../expression/concat'
+import { field, type ExprHKT, type ExprsExact } from '../expression/object'
 import { $ifNull, and, eq, eqTyped, ite, sub } from '../expression/logic'
 import { current, nil, val } from '../expression/val'
 import { ctx, Field, root } from '../field'

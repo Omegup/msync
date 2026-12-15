@@ -1,5 +1,5 @@
 import type { Arr, AsLiteral, O, ReadonlyCollection } from '../../types'
-import type { ExprsExact } from '../expression/concat'
+import type { ExprsExact } from '../expression/object'
 import type { Field } from '../field'
 import type { RawStages } from '../types'
 

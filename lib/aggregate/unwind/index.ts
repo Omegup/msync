@@ -1,6 +1,6 @@
 import type { App, Arr, AsLiteral, doc, HKT, O, Omit, Rec, RORec } from '../../../types'
 import { mergeObjects } from '../../expression/array'
-import { field, fieldM } from '../../expression/concat'
+import { field, fieldM } from '../../expression/object'
 import { root, type Field } from '../../field'
 import type { Delta, DeltaStages } from '../../types'
 import { set, to } from '../../update'

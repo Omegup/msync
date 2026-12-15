@@ -10,7 +10,7 @@ import {
   type N,
 } from '../../../types'
 import { mergeObjects } from '../../expression/array'
-import { fieldM } from '../../expression/concat'
+import { fieldM } from '../../expression/object'
 import { root, type Field } from '../../field'
 import type { Delta, DeltaStages, HasJob, IteratorResult, Runner, TStages } from '../../types'
 import type {

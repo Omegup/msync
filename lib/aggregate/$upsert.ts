@@ -2,7 +2,7 @@ import type { Filter, HKT, I, IdHKT, Omit, Replace, RWCollection } from '../../t
 import type { ID, N, O, StrKey, doc, rawItem } from '../../types/json'
 import { now } from '../expression';
 import { mergeObjects } from '../expression/array'
-import { field, mergeExpr, type ExprHKT, type ExprsExact } from '../expression/concat'
+import { field, mergeExpr, type ExprHKT, type ExprsExact } from '../expression/object'
 import { eq, ite } from '../expression/logic'
 import { current, nil, val } from '../expression/val'
 import { ctx, root } from '../field'

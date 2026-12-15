@@ -1,11 +1,9 @@
 import type {
   App,
-  Arr,
   ConstHKT,
   HKT,
   I,
   IdHKT,
-  N,
   O,
   Omit,
   RawObj,
@@ -29,84 +27,6 @@ import {
 } from '../utils/map-object'
 import { asExpr, asExprRaw } from './expr-base'
 import { val } from './val'
-
-export const concat: {
-  <D, C>(...expr: Expr<string, D, C>[]): Expr<string, D, C>
-  <D, C>(...expr: Expr<string | N, D, C>[]): Expr<string | null, D, C>
-} = <D, C>(...expr: Expr<string | N, D, C>[]) =>
-  asExpr<string, D, C>({
-    raw: f => asExprRaw({ $concat: expr.map(e => e.raw(f).get()) }),
-  })
-
-export const $substr = <D, C>(
-  expr: Expr<string, D, C>,
-  start: Expr<number, D, C>,
-  length: Expr<number, D, C>,
-) =>
-  asExpr<string, D, C>({
-    raw: f =>
-      asExprRaw({
-        $substrCP: [expr.raw(f).get(), start.raw(f).get(), length.raw(f).get()],
-      }),
-  })
-export const $indexOfCP = <D, C>(
-  expr: Expr<string, D, C>,
-  substring: Expr<string, D, C>,
-  start?: Expr<number, D, C>,
-  end?: Expr<number, D, C>,
-) =>
-  asExpr<number, D, C>({
-    raw: f =>
-      asExprRaw({
-        $indexOfCP: [
-          expr.raw(f).get(),
-          substring.raw(f).get(),
-          ...(start ? [start.raw(f).get()] : []),
-          ...(end ? [end.raw(f).get()] : []),
-        ],
-      }),
-  })
-export const $split = <D, C>(expr: Expr<string, D, C>, delimiter: Expr<string, D, C>) =>
-  asExpr<Arr<string>, D, C>({
-    raw: f => asExprRaw({ $split: [expr.raw(f).get(), delimiter.raw(f).get()] }),
-  })
-export const padLeft = <D, C>(expr: Expr<string, D, C>, pad: string) =>
-  asExpr<string, D, C>({
-    raw: f =>
-      asExprRaw({
-        $let: {
-          vars: {
-            x: {
-              $concat: [{ $literal: pad }, expr.raw(f).get()],
-            },
-          },
-          in: { $substrCP: ['$$x', { $subtract: [{ $strLenCP: '$$x' }, pad.length] }, pad.length] },
-        },
-      }),
-  })
-export const regex = <D, C>(
-  expr: Expr<string, D, C>,
-  regex: Expr<string, D, C>,
-  options?: Expr<string, D, C>,
-) =>
-  asExpr<boolean, D, C>({
-    raw: f =>
-      asExprRaw({
-        $regexMatch: {
-          input: expr.raw(f).get(),
-          regex: regex.raw(f).get(),
-          options: options?.raw(f).get(),
-        },
-      }),
-  })
-export const str = <D, C>(expr: Expr<unknown, D, C>) =>
-  asExpr<string, D, C>({
-    raw: f => asExprRaw({ $toString: expr.raw(f).get() }),
-  })
-export const toInt = <D, C>(expr: Expr<unknown, D, C>) =>
-  asExpr<number, D, C>({
-    raw: f => asExprRaw({ $toInt: expr.raw(f).get() }),
-  })
 
 export const fieldM = <
   M extends RORec<Dom, Ref>,
@@ -171,24 +91,32 @@ export interface ExprHKT<D, C = unknown, F extends HKT = IdHKT> extends HKT<unkn
   readonly out: Expr<App<F, I<unknown, this>>, D, C>
 }
 
-export type ExprsExact<T, D, C = unknown, F extends HKT = IdHKT> = Exact<T, ExprHKT<D, C, F>>
+export type ExprsExact<
+  T,
+  D,
+  C = unknown,
+  F extends HKT = IdHKT,
+  K extends StrKey<T> = StrKey<T>,
+> = Exact<T, ExprHKT<D, C, F>, K>
 export interface ExprsExactHKT<E, D, C = unknown, F extends HKT = IdHKT> extends HKT {
   readonly out: ExprsExact<E & I<unknown, this>, D, C, F>
 }
 
 export const fieldF =
   <F extends HKT>() =>
-  <T extends object, D, C = unknown>(exprs: ExprsExact<T, D, C, F>) =>
+  <T extends object, D, C = unknown, K extends StrKey<T> = StrKey<T>>(
+    exprs: ExprsExact<T, D, C, F, K>,
+  ) =>
     Object.keys(exprs).length
-      ? asExpr<O<{ [K in keyof T]: App<F, T[K]> }>, D, C>({
+      ? asExpr<O<{ [P in keyof T]: App<F, T[P]> }>, D, C>({
           raw: f =>
             asExprRaw(
-              mapExactToObject<T, ExprHKT<D, C, F>, ConstHKT<rawItem>>(exprs, e => e.raw(f).get()),
+              mapExactToObject<T, ExprHKT<D, C, F>, ConstHKT<rawItem>, K>(exprs, e => e.raw(f).get()),
             ),
         })
-      : asExpr<O<{ [K in keyof T]: App<F, T[K]> }>, D, C>(
+      : asExpr<O<{ [P in keyof T]: App<F, T[P]> }>, D, C>(
           val(safeNarrow<RawObj>()({})),
         )
-export const field: <T extends object, D, C = unknown>(
-  exprs: ExprsExact<T, D, C>,
+export const field: <T extends object, D, C = unknown, K extends StrKey<T> = StrKey<T>>(
+  exprs: ExprsExact<T, D, C, IdHKT, K>,
 ) => Expr<O<T>, D, C> = fieldF<IdHKT>()

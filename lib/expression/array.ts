@@ -1,11 +1,11 @@
-import type { App, Arr, HKT, KVEntry, N, O, PRRec, RORec, Rec, notArr } from '../../types'
-import { ctx } from '../field'
+import type { App, Arr, HKT, KVEntry, N, O, PRRec, RORec, Rec, Replace, notArr } from '../../types'
+import { ctx, type Field } from '../field'
 import type { Expr } from '../types'
 import { gte, add } from './arith'
-import { field } from './concat'
+import { field } from './object'
 import { asBoolExpr, asExpr, asExprRaw } from './expr-base'
-import { eq, ite } from './logic'
-import { $let, val } from './val'
+import { $let, eq, ite } from './logic'
+import { val } from './val'
 
 export const size = <T, D, C>(expr: Expr<Arr<T>, D, C>) =>
   asExpr<number, D, C>({
@@ -138,11 +138,11 @@ export const anyElementTrue = <D, C = unknown>(expr: Expr<Arr<boolean>, D, C>) =
     raw: f => asExprRaw({ $anyElementTrue: expr.raw(f).get() }),
   })
 
-type Reduce<T, V> = RORec<'value', V> & RORec<'this', T>
+export type Reduce<T, V> = RORec<'value', V> & RORec<'this', T>
 export const $reduce = <T, V, D, C>(
   input: Expr<Arr<T>, D, C>,
   initialValue: Expr<V, D, C>,
-  inExpr: Expr<V, D, C & Reduce<T, V>>,
+  inExpr: Expr<V, D, Replace<C, Reduce<T, V>>>,
 ) =>
   asExpr<V, D, C>({
     raw: f =>
@@ -175,7 +175,7 @@ export const slice = <T, D, C>(
       }),
   })
 export const except = <T, D, C>(a: Expr<Arr<T>, D, C>, b: Expr<Arr<T>, D, C>) => {
-  type C1 = C & Reduce<T, DiffArr<T>>
+  type C1 = Replace<C, Reduce<T, DiffArr<T>>>
   type C2 = C1 & RORec<'indexInExcept', number>
   const value = ctx<DiffArr<T>>()('value')
   const out = value.of('out').expr()
@@ -221,3 +221,42 @@ export const except = <T, D, C>(a: Expr<Arr<T>, D, C>, b: Expr<Arr<T>, D, C>) =>
     ctx<DiffArr<T>>()('res').of('out').expr(),
   )
 }
+
+// exclusif
+export const range = <D, C>(
+  start: Expr<number, D, C>,
+  end: Expr<number, D, C>,
+  step?: Expr<number, D, C>,
+) =>
+  asExpr<Arr<number>, D, C>({
+    raw: f =>
+      asExprRaw({ $range: [start.raw(f).get(), end.raw(f).get(), step?.raw(f).get() ?? 1] }),
+  })
+
+export const $map0 = <K extends string, T, R, D, C>({
+  as,
+  expr,
+  input,
+}: {
+  input: Expr<Arr<T>, D, C>
+  as: K
+  expr: Expr<R, D, RORec<K, T> & C>
+}) =>
+  asExpr<Arr<R>, D, C>({
+    raw: f =>
+      asExprRaw({
+        $map: {
+          input: input.raw(f).get(),
+          as,
+          in: expr.raw(f).get(),
+        },
+      }),
+  })
+export const $map1 = <T, R, D, C>(
+  ex: Expr<Arr<T>, D, C>,
+  map: (i: Field<unknown, T, RORec<'item', T>>) => Expr<R, D, RORec<'item', T> & C>,
+) => $map0({ input: ex, as: 'item', expr: map(ctx<T>()('item')) })
+export const $map = <T, R, D, C = unknown>(
+  ex: Expr<Arr<T>, D, C>,
+  map: (i: Expr<T, D, RORec<'item', T>>) => Expr<R, D, RORec<'item', T> & C>,
+) => $map1(ex, i => map(i.expr()))
