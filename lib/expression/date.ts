@@ -191,6 +191,7 @@ export const dateDiff = <D, C>({
                     startDate: '$$start',
                     endDate: '$$end',
                     unit: '$$f',
+                    startOfWeek: 'monday',
                   },
                 },
               },
