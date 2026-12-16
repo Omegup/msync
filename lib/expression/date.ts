@@ -67,24 +67,22 @@ export const startOf = <D, C>(
               branches: [
                 {
                   case: { $eq: ['$$f', 'week'] },
+                  // weeks start on sunday: offset 0 = sunday ... 6 = saturday, 7+ = following weeks
                   then: {
-                    $dateFromParts: {
-                      isoWeekYear: { $isoWeekYear: '$$d' },
-                      isoWeek: {
-                        $add: [
-                          { $isoWeek: '$$d' },
-                          {
-                            $cond: {
-                              if: {
-                                $lt: ['$$i', { $isoDayOfWeek: '$$d' }],
-                              },
-                              then: '$$p',
-                              else: 0,
-                            },
+                    $let: {
+                      vars: { dow: { $mod: [{ $isoDayOfWeek: '$$d' }, 7] } },
+                      in: {
+                        $dateAdd: {
+                          startDate: '$$d',
+                          unit: 'day',
+                          amount: {
+                            $add: [
+                              { $subtract: ['$$i', '$$dow'] },
+                              { $cond: { if: { $lt: ['$$i', '$$dow'] }, then: { $multiply: ['$$p', 7] }, else: 0 } },
+                            ],
                           },
-                        ],
+                        },
                       },
-                      isoDayOfWeek: '$$i', // 1 is default = monday
                     },
                   },
                 },
