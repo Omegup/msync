@@ -1,6 +1,7 @@
 import type { Arr } from '../../types'
 import type { Expr } from '../types'
 import { asExpr, asExprRaw } from './expr-base'
+import { val } from './val'
 
 export const dayAndMonthPart = <D, C>(date: Expr<Date, D, C>): Expr<string, D, C> =>
   asExpr<string, D, C>({
@@ -256,6 +257,38 @@ export const dateDiff = <D, C>({
       }),
   })
 
+export const $dateFromString = <D, C>({
+  dateString,
+  timezone,
+}: {
+  dateString: Expr<string, D, C>
+  timezone?: Expr<string, D, C>
+}): Expr<Date, D, C> =>
+  asExpr<Date, D, C>({
+    raw: f =>
+      asExprRaw({
+        $dateFromString: {
+          dateString: dateString.raw(f).get(),
+          ...(timezone && { timezone: timezone.raw(f).get() }),
+        },
+      }),
+  })
+export const $dateToString = <D, C>({
+  date,
+  timezone,
+}: {
+  date: Expr<Date, D, C>
+  timezone?: Expr<string, D, C>
+}): Expr<string, D, C> =>
+  asExpr<string, D, C>({
+    raw: f =>
+      asExprRaw({
+        $dateToString: {
+          date: date.raw(f).get(),
+          ...(timezone && { timezone: timezone.raw(f).get() }),
+        },
+      }),
+  })
 export const mapFromPlainDateTime = <D, C>({
   plainDate,
   timezone,
@@ -263,30 +296,15 @@ export const mapFromPlainDateTime = <D, C>({
   plainDate: Expr<Date, D, C>
   timezone: Expr<string, D, C>
 }): Expr<Date, D, C> =>
-  asExpr<Date, D, C>({
-    raw: f =>
-      asExprRaw({
-        $dateFromString: {
-          dateString: {
-            $dateToString: { date: plainDate.raw(f).get(), timezone: 'GMT' },
-          },
-          timezone: timezone.raw(f).get(),
-        },
-      }),
+  $dateFromString({
+    dateString: $dateToString({ date: plainDate, timezone: val('GMT') }),
+    timezone,
   })
 
 export const mapToPlainDateTime = <D, C>(
   date: Expr<Date, D, C>,
   timezone: Expr<string, D, C>,
 ): Expr<Date, D, C> =>
-  asExpr<Date, D, C>({
-    raw: f =>
-      asExprRaw({
-        $dateFromString: {
-          $dateToString: {
-            date: date.raw(f).get(),
-            timezone: timezone.raw(f).get(),
-          },
-        },
-      }),
+  $dateFromString({
+    dateString: $dateToString({ date, timezone }),
   })

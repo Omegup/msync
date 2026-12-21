@@ -27,9 +27,9 @@ export const $getField: {
   <T, K extends StrKey<T>, D, C = unknown>(
     expr: Expr<T | N, D, C>,
     field: K | Expr<K, D, C>,
-  ): Expr<T[K] | null, D, C>
+  ): Expr<T[K] | N, D, C>
 } = <T, K extends StrKey<T>, D, C = unknown>(expr: Expr<T | N, D, C>, field: K | Expr<K, D, C>) =>
-  asExpr<T[K] | null, D, C>({
+  asExpr<T[K] | N, D, C>({
     raw: f =>
       asExprRaw({
         $getField: {
