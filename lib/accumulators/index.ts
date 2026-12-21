@@ -219,6 +219,13 @@ type SumRow<Grp, K extends string> = Rec<'_id', KeyId<Grp, K>> & Rec<'n', number
 type PairRow<K extends string> = Kv<K, number>
 type Pushed<Grp, K extends string> = Rec<'_id', Grp> & Rec<'rows', Arr<PairRow<K>>>
 
+/**
+ * Count keys: a null key is counted under the key `'null'`, as the legacy `$countDict` did, so a
+ * null never reaches `$arrayToObject` (which rejects it). The key type stays `K`.
+ */
+const keyOrNull = <K extends string, D, C>(k: Expr<K, D, C>): Expr<K, D, C> =>
+  asExpr<K, D, C>({ raw: f => asExprRaw({ $ifNull: [k.raw(f).get(), 'null'] }) })
+
 const pairsToCount = <K extends string, D, C>(
   rows: Expr<Arr<PairRow<K>>, D, C>,
 ): Expr<Count<K>, D, C> =>
@@ -416,7 +423,7 @@ export const $countDictChain = <D extends O, F extends string, K extends string 
           $group_<Rec<'n', number>>()(
             field<KeyId<Grp, K>, Part<D>>({
               g: ['g', sub(id, partV<D>())],
-              k: ['k', sub(expr, partV<D>())],
+              k: ['k', keyOrNull(sub(expr, partV<D>()))],
             }),
             {
               n: ['n', $sum_(ite(deleted<D>(), val(0), signed<D, unknown>()))],
@@ -455,7 +462,7 @@ export const $countDictArrayChain = <D extends O, F extends string, K extends st
           $group_<Rec<'n', number>>()(
             field<KeyId<Grp, K>, Flat>({
               g: ['g', root<Flat>().of('g').expr()],
-              k: ['k', root<Flat>().of('ks').expr()],
+              k: ['k', keyOrNull(root<Flat>().of('ks').expr())],
             }),
             { n: ['n', $sum_(root<Flat>().of('d').expr())] },
           ),
@@ -548,7 +555,14 @@ const mergeCounts = <K extends string, D, C>(
 const countDelta = <D extends O>() =>
   ite<number, Part<D>, unknown>(deleted<D>(), val(0), signed<D, unknown>())
 
-/** Old `$countDict(expr)` shape: one `$group` over parts, push key deltas, reduce to a count map. */
+/**
+ * Old `$countDict(expr)` shape: one `$group` over parts, push key deltas, reduce to a count map.
+ *
+ * @deprecated Kept only for backward compatibility. Use
+ * `$countDictChain(fieldName, expr).chain(id)` instead: it is a two-group chain (first by
+ * `{ group, key }` with a ±1 `$sum`, then by `group` into the map), so the database counts per
+ * key and never accumulates an array of every key delta per group.
+ */
 export const $countDict = <D extends O, K extends string = string>(
   expr: Expr<K, D>,
 ): DeltaAcc<D, Count<K>, Arr<CountHit<K> | N>, CountHit<K> | N> => {
@@ -567,7 +581,14 @@ export const $countDict = <D extends O, K extends string = string>(
   })
 }
 
-/** Old `$countDictArray(expr)` shape: push key-array deltas, reduce each key into the count map. */
+/**
+ * Old `$countDictArray(expr)` shape: push key-array deltas, reduce each key into the count map.
+ *
+ * @deprecated Kept only for backward compatibility. Use
+ * `$countDictArrayChain(fieldName, expr).chain(id)` instead: it unwinds each key into its own row
+ * and runs the same two-group chain (by `{ group, key }`, then by `group`), so the database counts
+ * per key and never accumulates an array of every key-array delta per group.
+ */
 export const $countDictArray = <D extends O, K extends string = string>(
   expr: Expr<Arr<K>, D>,
 ): DeltaAcc<D, Count<K>, Arr<CountKeys<K> | N>, CountKeys<K> | N> => {

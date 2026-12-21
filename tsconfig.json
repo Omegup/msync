@@ -45,6 +45,6 @@
     "noUncheckedIndexedAccess": true,
     "noTotalIndexSignatures": true
   },
-  "files": ["index.ts", "adapters/mongodb.ts"],
+  "files": ["index.ts", "adapters/mongodb.ts", "te.ts"],
   "exclude": ["node_modules", "dist", "**/*.test.ts"]
 }
