@@ -1,16 +1,18 @@
 import {
   type AsLiteral,
+  type Exclude,
   type ID,
   type O,
+  type Omit,
   type RORec,
   type Rec,
   type doc,
-  type notArr,
+  type rawItem,
   type Arr,
   type N,
 } from '../../../types'
 import { mergeObjects } from '../../expression/array'
-import { fieldM } from '../../expression/concat'
+import { field } from '../../expression/concat'
 import { root, type Field } from '../../field'
 import type { Delta, DeltaStages, HasJob, IteratorResult, Runner, TStages } from '../../types'
 import type {
@@ -23,16 +25,23 @@ import type {
   UBefore,
 } from '../../types/stream'
 import { concatStages, concatTStages, emptyDelta } from '../prefix'
-import { unsafe$replaceWithDelta } from '../set/$set-delta'
+import { $replaceWithDelta } from '../set/$set-delta'
 import { $lookupDelta } from './$lookup-delta'
 import { $lookupRaw } from './$lookup-raw'
-import { type JoinId } from '../unwind'
 
 import { asBefore } from '../../utils/before'
+import { uuid } from '../../driver'
 import { createIndex } from '../../utils/db-indexes'
-import { driver } from '../../driver'
 import { mergeIterators } from '../../utils/merge'
 import { log } from '../../utils'
+import { map1 } from '../../utils/json'
+import type { JoinId } from '../unwind'
+
+/** The joined field. `_id` is never written: `$liftId` does that. */
+type Key<As extends string> = Exclude<As, '_id'>
+type Joined<LE, As extends string, RE> = LE & Rec<Key<As>, RE>
+/** The joined field is written, so it is no longer unchanged. */
+type Clean<LQ, As extends string> = O & Omit<LQ, Key<As>>
 
 type Next<L, R> = ({ key: 'L'; value: L } | { key: 'R'; value: R }) & HasJob
 
@@ -54,7 +63,7 @@ const join = <
   BLB extends Before<LQ>,
   RQ extends O,
   RE extends RQ & doc,
-  S extends notArr,
+  S extends rawItem,
   RS extends UBefore<RQ>,
   BRB extends Before<RQ>,
   Result extends Q2,
@@ -63,25 +72,26 @@ const join = <
   params: LookupParams<As, LQ, LE, RQ, RE, S>,
   leftSnapshot: TStages<LS, Before<LQ>, BLB, Before<LE>>,
   rightSnapshot: TStages<RS, Before<RQ>, BRB, Before<RE>>,
-  stagesUntilNextLookup: DeltaStages<LQ | Q2, LE & RORec<As, RE | Null>, Result>,
+  stagesUntilNextLookup: DeltaStages<Clean<LQ, As> | Q2, Joined<LE, As, RE | Null>, Result>,
   outerLeft?: Null,
-): SnapshotStreamExecutionResult<LQ | Q2, Result> => {
+): SnapshotStreamExecutionResult<Clean<LQ, As> | Q2, Result> => {
   type L = 'left'
   type R = 'right'
   const { lField, rField, left, right, as } = params
   const rightJoinField = { field1: lField, field2: rField }
   // `to: 'one'` keeps the left `_id`. `to: 'many'` writes `middle` between the two ids.
   const joinId: JoinId<L, R> = params.to === 'one' ? 'left' : ['left', params.middle, 'right']
-  type Joined = Rec<L, LE> & Rec<R, RE | Null> & ID
+  type Row = Rec<L, LE> & Rec<R, RE | Null> & ID
+  type Q = Clean<LQ, As> | Q2
   const joinR_Snapshot: RawStages<
-    Before<LQ | Q2>,
+    Before<Q>,
     Before<LE>,
-    Before<LE & Rec<As, RE | Null> & ID>
-  > = asBefore($lookupRaw(rightJoinField, rightSnapshot, as, joinId, outerLeft))
-  const resultingSnapshot = concatTStages(leftSnapshot, joinR_Snapshot)
-  const dict = { [as]: 'a' } as RORec<As, 'a'>
-  const idB: RORec<'_id', 'b'> = { _id: 'b' }
-  const dictId: RORec<As, 'a'> & RORec<'_id', 'b'> = { ...dict, ...idB }
+    Before<Joined<LE, As, RE | Null>>
+  > = $lookupRaw(rightJoinField, rightSnapshot, as, joinId, outerLeft)
+  const resultingSnapshot = concatTStages<LS, Before<Q>, BLB, Before<LE>, Before<Joined<LE, As, RE | Null>>>(
+    leftSnapshot,
+    joinR_Snapshot,
+  )
   return {
     stages: consume =>
       consume(concatTStages(resultingSnapshot, asBefore(stagesUntilNextLookup.raw))),
@@ -107,16 +117,10 @@ const join = <
         outerLeft,
       )
       const mergeForeignIntoDoc = concatStages(
-        unsafe$replaceWithDelta<Joined, LE & Rec<As, RE | Null>>(
-          mergeObjects<LE, ID & Rec<As, RE | Null>, Joined>(
-            root<Joined>().of('left').expr(),
-            fieldM<RORec<As, 'a'> & RORec<'_id', 'b'>, { a: RE | Null; b: string }, Joined>(
-              {
-                a: root<Joined>().of('right').expr(),
-                b: root<Joined>().of('_id').expr(),
-              },
-              dictId,
-            ),
+        $replaceWithDelta<Row, Joined<LE, As, RE | Null>>(
+          mergeObjects<LE, Rec<Key<As>, RE | Null>, Row>(
+            root<Row>().of('left').expr(),
+            field<RORec<Key<As>, RE | Null>, Row>(map1(as, root<Row>().of('right').expr())),
           ),
         ),
         stagesUntilNextLookup.delta,
@@ -140,7 +144,7 @@ const join = <
             await createIndex(
               leftSnapshot.coll,
               { [`before.${lField.str()}`]: 1 },
-              { name: 'left_' + new (driver().UUID)().toString('base64') },
+              { name: 'left_' + uuid() },
             )
             log('Creating indexes for lookup right', rightSnapshot.coll.collectionName, {
               [`before.${rField.str()}`]: 1,
@@ -148,7 +152,7 @@ const join = <
             await createIndex(
               rightSnapshot.coll,
               { [`before.${rField.str()}`]: 1 },
-              { name: 'right_' + new (driver().UUID)().toString('base64') },
+              { name: 'right_' + uuid() },
             )
           },
         )
@@ -159,9 +163,9 @@ const join = <
   }
 }
 
-type Params<As extends string, LQ extends O, RQ extends O, RE extends RQ, S extends notArr> = {
+type Params<As extends string, LQ extends O, RQ extends O, RE extends RQ, S extends rawItem> = {
   from: SnapshotStreamExecutionResult<RQ, RE>
-  as: AsLiteral<As>
+  as: AsLiteral<Key<As>>
 } & (
   | {
       to: 'one'
@@ -182,12 +186,12 @@ type LookupParams<
   LE extends LQ,
   RQ extends O,
   RE extends RQ,
-  S extends notArr,
+  S extends rawItem,
 > = {
   lField: Field<LQ, S | Arr<S>>
   rField: Field<RQ, S | Arr<S>>
   right: SnapshotStreamExecutionResult<RQ, RE>
-  as: AsLiteral<As>
+  as: AsLiteral<Key<As>>
   left: SnapshotStreamExecutionResult<LQ, LE>
 } & (
   | { to: 'one'; middle?: never }
@@ -201,14 +205,14 @@ const $lookup1 =
     LE extends LQ,
     RQ extends O,
     RE extends RQ & doc,
-    S extends notArr,
+    S extends rawItem,
     Null extends null = never,
   >(
     p: LookupParams<As, LQ, LE, RQ, RE, S>,
     outerLeft?: Null,
-  ): SnapshotStream<LQ, LE & RORec<As, RE | Null>> =>
+  ): SnapshotStream<Clean<LQ, As>, Joined<LE, As, RE | Null>> =>
   <Q2 extends O, Result extends Q2>(
-    input: DeltaStages<Q2 | (LE & RORec<As, RE | Null>), LE & RORec<As, RE | Null>, Result>,
+    input: DeltaStages<Q2 | Joined<LE, As, RE | Null>, Joined<LE, As, RE | Null>, Result>,
   ) =>
     p.left.stages(
       <LS extends UBefore<LQ>, BLB extends Before<LQ>>(
@@ -228,10 +232,10 @@ const $lookup1 =
         ),
     )
 export const $lookup =
-  <As extends string, LQ extends doc, RQ extends doc, RE extends RQ & doc, S extends notArr>(
+  <As extends string, LQ extends doc, RQ extends doc, RE extends RQ & doc, S extends rawItem>(
     p: Params<As, LQ, RQ, RE, S>,
   ) =>
-  <LE extends LQ>(l: SnapshotStream<LQ, LE>): SnapshotStream<LQ, LE & RORec<As, RE>> =>
+  <LE extends LQ>(l: SnapshotStream<LQ, LE>): SnapshotStream<Clean<LQ, As>, Joined<LE, As, RE>> =>
     p.to === 'one'
       ? $lookup1<As, LQ, LE, RQ, RE, string | N>({
           right: p.from,
@@ -252,10 +256,12 @@ export const $lookup =
         })
 
 export const $outerLookup =
-  <As extends string, LQ extends doc, RQ extends doc, RE extends RQ & doc, S extends notArr>(
+  <As extends string, LQ extends doc, RQ extends doc, RE extends RQ & doc, S extends rawItem>(
     p: Params<As, LQ, RQ, RE, S>,
   ) =>
-  <LE extends LQ>(l: SnapshotStream<LQ, LE>): SnapshotStream<LQ, LE & RORec<As, RE | null>> =>
+  <LE extends LQ>(
+    l: SnapshotStream<LQ, LE>,
+  ): SnapshotStream<Clean<LQ, As>, Joined<LE, As, RE | null>> =>
     p.to === 'one'
       ? $lookup1<As, LQ, LE, RQ, RE, string | N, null>(
           {

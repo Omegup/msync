@@ -37,22 +37,23 @@ export const concatDelta = <Q extends O, T extends Q, V extends Q, W extends Q>(
   part2: DeltaStages<Q, V, W>,
 ): DeltaStages<Q, T, W> => ({
   delta: concatStages(part1.delta, part2.delta),
-  raw: f => concatStages(part1.raw(f), part2.raw(f)),
+  raw: (f, id) => concatStages(part1.raw(f, id), part2.raw(f, id)),
 })
 
 export type Concat<out Q, in T extends Q, out V extends Q, in out C, in out M extends n = n> = {
-  with: <Q2, W extends Q2>(extra: RawStages<Q | Q2, V, W, C, M>) => Concat<Q | Q2, T, W, C, M>
+  with: <Q2 = Q, W extends Q2 = Q2>(extra: RawStages<Q | Q2, V, W, C, M>) => Concat<Q | Q2, T, W, C, M>
   stages: RawStages<Q, T, V, C, M>
 }
 type FConcat<out Q, in T extends Q & O, out V extends Q & O, in out C, in out M extends n = n> = {
-  with: <Q2, W extends Q2 & O>(extra: FRawStages<Q | Q2, V, W, C, M>) => FConcat<Q | Q2, T, W, C, M>
+  with: <Q2 = Q, W extends Q2 & O = Q2 & O>(extra: FRawStages<Q | Q2, V, W, C, M>) => FConcat<Q | Q2, T, W, C, M>
   stages: FRawStages<Q, T, V, C, M>
 }
 export type DeltaPipe<Q extends O, T extends Q, F extends HKT<O2>, G extends HKT<O3>> = {
+  /** The mapped stream says itself what is still unchanged. */
   with: <Q2 extends O, V extends Q2>(
-    map: (a: Stream<Q, T, F, G>) => Stream<Q | Q2, V, F, G>,
-  ) => DeltaPipe<Q | Q2, V, F, G>
-  then: <Q2 extends O, V extends Q2>(next: App<G, [Q2 | T, T, V]>) => DeltaPipe<Q | Q2, V, F, G>
+    map: (a: Stream<Q, T, F, G>) => Stream<Q2, V, F, G>,
+  ) => DeltaPipe<Q2, V, F, G>
+  then: <Q2 extends O = Q, V extends Q2 = Q2>(next: App<G, [Q2 | T, T, V]>) => DeltaPipe<Q | Q2, V, F, G>
   get: () => App<F, [Q, T]>
 }
 
@@ -67,9 +68,9 @@ export const pipe = <Q extends O, S extends Q, T extends Q, F extends HKT<O2>, G
 ) => {
   const acc: DeltaPipe<Q, T, F, G> = {
     with: <Q2 extends O, V extends Q2>(
-      map: (a: Stream<Q, T, F, G>) => Stream<Q | Q2, V, F, G>,
-    ): DeltaPipe<Q | Q2, V, F, G> =>
-      pipe<Q | Q2, V, V, F, G>(
+      map: (a: Stream<Q, T, F, G>) => Stream<Q2, V, F, G>,
+    ): DeltaPipe<Q2, V, F, G> =>
+      pipe<Q2, V, V, F, G>(
         map(i => stream(concat(s, i))),
         empty(),
         concat,

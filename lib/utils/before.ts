@@ -1,8 +1,11 @@
-import type { O, Rec, RecHKT } from '../../types'
+import type { BeforeHKT, O, doc } from '../../types'
 import { root } from '../field'
-import type { Before, FRawStages, RawStages } from '../types'
+import type { Before, EnvelopeStages, RawStages } from '../types'
 
 export const asBefore = <Q extends O, S extends Q, R extends Q, C = unknown>(
-  f: FRawStages<Q, S, R, C>,
+  f: EnvelopeStages<Q, S, R, C>,
 ): RawStages<Before<Q>, Before<S>, Before<R>, C> =>
-  f<RecHKT<'before'>>(<T extends O>() => root<Rec<'before', T>>().of('before'))
+  f<BeforeHKT<O>>(
+    <T extends O>() => root<Before<T>>().of('before'),
+    <T extends doc>() => root<Before<T>>().of('_id'),
+  )

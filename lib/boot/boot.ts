@@ -1,21 +1,8 @@
 import crypto from 'crypto'
-import type {
-  Dict,
-  Document,
-  N,
-  O,
-  O2,
-  O3,
-  Rec,
-  RORec,
-  StrKey,
-  Timestamp,
-  View,
-  WatchStream,
-} from '../../types'
-import { uuid } from '../driver'
+import type { ChangeStream } from 'mongodb'
+import type { Dict, N, O, O2, O3, RORec, StrKey, Timestamp, UpdateFilter, View } from '../../types'
 import type { HKT, I } from '../../types/hkt'
-import { $match_, $replaceWith_ } from '../aggregate/mongo-stages'
+import { $match_, $replaceWith_, $set_ } from '../aggregate/mongo-stages'
 import { $merge_ } from '../aggregate/out'
 import { concatDelta, emptyDelta, link, pipe, type DeltaPipe } from '../aggregate/prefix'
 import { mergeObjects } from '../expression'
@@ -24,6 +11,7 @@ import { $ifNull, and, eq, ite } from '../expression/logic'
 import { nil, val } from '../expression/val'
 import { ctx, root } from '../field'
 import { $eq, $ne } from '../predicate'
+import { uuid } from '../driver'
 import { aggregate } from '../stream/aggregate'
 import type { AggregateCommand, Before, Expr, SnapshotStreamExecutionResult } from '../types'
 import type { Frame, HasJob, Iterator, Runner } from '../types/machine'
@@ -31,7 +19,6 @@ import type {
   Actions,
   After,
   D,
-  DeletedFlags,
   Delta,
   DeltaStages,
   Model,
@@ -49,6 +36,7 @@ import { makeWatchStream } from '../watch'
 import type { Allowed, AllowedPick, Last, Teardown, TsData } from './boot-utils'
 import { actions } from './boot-utils'
 import { getFirstStages } from './first-stages'
+import { to } from '../update'
 
 export const streamNames: Dict<string> = {}
 const executes = <
@@ -321,14 +309,13 @@ const executes = <
     }
 
     type Res = {}
-    type C = WatchStream<Res>
+    type C = Pick<ChangeStream<{}, Res>, 'close' | 'tryNext'>
 
     // Step 4 : run the aggregation // idempotent
     const makeStream = (): Promise<C> => makeWatchStream(view, streamName)
     const step4 =
-      (args: { result: AggregateCommand<'out'>; ts?: Timestamp | undefined; stream: C }) =>
+      ({ result, ts, stream }: { result: AggregateCommand<'out'>; ts?: Timestamp | undefined; stream: C }) =>
       async (): Next => {
-        const { result, ts, stream } = args
         const start = Date.now()
         // await snapshotCollection.updateMany({ before: null }, { $set: { before: null } })
         log('snapshot', streamName, 'ensure before null', Date.now() - start)
@@ -345,16 +332,11 @@ const executes = <
               coll: snapshotCollection,
               input: link<UDelta<T>>()
                 .with($match_(root<UDelta<T>>().of('updated').has($eq<boolean>(true))))
-                .with<O, Delta<T>>(
-                  $replaceWith_<UDelta<T>, UDelta<T> & Rec<'before', T | null> & Rec<'deleted', DeletedFlags>>(
-                    mergeObjects<UDelta<T>, Rec<'before', T | null> & Rec<'deleted', DeletedFlags>, UDelta<T>>(
-                      root<UDelta<T>>().expr(),
-                      field<RORec<'before', T | null> & RORec<'deleted', DeletedFlags>, UDelta<T>>({
-                        before: ['before', $ifNull(root<UDelta<T>>().of('before').expr(), nil)],
-                        deleted: ['deleted', field<DeletedFlags, UDelta<T>>({ before: ['before', nil], after: ['after', nil] })],
-                      }),
-                    ),
-                  ),
+                .with(
+                  // this just changes missing to null, it doesn't interfere with defined values
+                  $set_<RORec<'before', T | null>>()<UDelta<T>>({
+                    before: ['before', to($ifNull(root<UDelta<T>>().of('before').expr(), nil))],
+                  }) as RawStages<O, UDelta<T>, Delta<T>>,
                 )
                 .with(input.delta)
                 .with(stages).stages,
@@ -362,6 +344,15 @@ const executes = <
           false,
           start,
         )
+        const intoColl = (stages.at(-1) as any).$merge.into.coll
+        const startx = Date.now()
+        if (false) {
+          await db
+            .collection(intoColl)
+            .find({ touchedAt: { $gte: result.cursor.atClusterTime } })
+            .toArray()
+            .then(docs => log(`documents updated ${intoColl}`, docs, 'took', Date.now() - startx))
+        }
         return next(
           step5({ ts: result.cursor.atClusterTime, aggResult, stream, nextRes, first }),
           'remove handled deleted updated',
@@ -409,7 +400,7 @@ const executes = <
     // Step 7 : update __last
     const step7 = (l: L) => async (): Next => {
       const start = Date.now()
-      const patch: { $set: Document } = {
+      const patch: UpdateFilter<Last> = {
         $set: {
           ts: l.ts,
           job: null,

@@ -1,4 +1,4 @@
-import type { UBefore } from "../lib/types"
+import type { Before, UBefore } from "../lib/types"
 import type { Rec } from "./json"
 
 export interface HKT<in Dom = unknown, out Im = unknown> {
@@ -69,6 +69,10 @@ export interface RecHKT<K extends string, Dom = unknown, E = unknown> extends HK
 
 export interface UBeforeHKT<Dom = unknown> extends HKT<Dom, UBefore<Dom>> {
   readonly out: UBefore<I<Dom, this>>
+}
+
+export interface BeforeHKT<Dom = unknown> extends HKT<Dom, Before<Dom>> {
+  readonly out: Before<I<Dom, this>>
 }
 
 export interface And<E> extends HKT {

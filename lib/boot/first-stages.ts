@@ -10,7 +10,7 @@ import { $and } from '../query/logic'
 import type { Query } from '../types'
 import type { D, Del, Model, RawStages } from '../types/stream'
 import { mapExactToObject, spread } from '../utils/map-object'
-import type { Allowed } from './boot-utils'
+import type { Allowed, AllowedPick } from './boot-utils'
 
 export const previous = (ts: Timestamp) => new (driver().Timestamp)({ t: ts.high - 60, i: 0 })
 
@@ -38,7 +38,7 @@ export const getFirstStages = <V extends Model, KK extends StrKey<V>>(
   const firstStages = (
     lastTS: { ts: Timestamp } | null,
     keepNulls = false,
-  ): Concat<V | O | Del, Del | V, V, unknown> => {
+  ): Concat<V | O | Del, Del | V, AllowedPick<V, KK>, unknown> => {
     const hardQuery = $and(
       lastTS
         ? root<Model>().of('touchedAt').has($gtTs(previous(lastTS.ts)))

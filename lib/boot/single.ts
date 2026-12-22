@@ -1,4 +1,4 @@
-import type { O, O2, StrKey, View } from '../../types'
+import type { O, O2, StrKey, View, doc } from '../../types'
 import type { HKT, I, IdHKT } from '../../types/hkt'
 import { concatDelta, emptyDelta, link, pipe, type DeltaPipe } from '../aggregate/prefix'
 import { root } from '../field'
@@ -31,7 +31,7 @@ const executes = <
   return <Result2>(
     finalInput: RawStages<unknown, Result, Result2>,
   ): Stages<unknown, Result2, unknown> => {
-    const start: RawStages<O, T, Result> = input.raw<IdHKT<O>>(root)
+    const start: RawStages<O, T, Result> = input.raw<IdHKT<O>>(root, <X extends doc>() => root<X>().of('_id'))
     const stages = firstStages(null, true).with(start).with(finalInput).stages
     return c =>
       c<Del | V, Del | V>({

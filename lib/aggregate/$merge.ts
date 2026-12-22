@@ -202,7 +202,7 @@ const $mergeX = <
 
   const replacer: Expr<Patch<V>, Source> = map(
     field<T & TS, Intermediate>(
-      spread<Pick<V, K>, ID & TS, ExprHKT<Intermediate>, keyof O, O[keyof O]>(patch, {
+      spread<OPick<V, K>, ID & TS, ExprHKT<Intermediate>, keyof O, O[keyof O]>(patch, {
         _id: ['_id', f.of('_id').expr()],
         touchedAt: ['touchedAt', current],
       }),

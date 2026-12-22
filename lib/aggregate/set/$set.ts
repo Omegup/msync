@@ -1,30 +1,32 @@
-import type { Exclude, IdHKT, O, Omit, ReplaceQ, StrKey } from '../../../types'
-import { root } from '../../field'
+import type { O } from '../../../types'
 import type { DeltaStages, Expr, LinStages } from '../../types'
-import { setQ, type Updater, type UpdaterQHKT } from '../../update/updater'
-import type { MapO } from '../../utils/map-object'
-import { $replaceWith1, $replaceWith_, $set1 } from '../mongo-stages'
+import { set } from '../../update/updater'
+import {
+  $replaceWith1,
+  $replaceWith_,
+  $set1,
+  $set_,
+  type SetDoc,
+  type SetFields,
+  type SetOut,
+} from '../mongo-stages'
 import { $replaceWithDelta, $setDelta } from './$set-delta'
 
-const $setCore = <Q extends O, T extends Q, V extends Q, C = unknown>(
-  updater: Updater<T, T, V, C>,
-): DeltaStages<Q, T, V, C> & LinStages<Q, T, V, C> => ({
-  delta: $setDelta(updater, $set1),
-  raw: $set1<Q, T, V, C>(updater),
-  lin: $set1<Q, T, V, C>(updater)<IdHKT<O>>(root),
-})
-
-type V<VV, Q> = Exclude<StrKey<VV>, StrKey<Q>>
+/** `Q` only bounds the document. What stays untouched is computed from the written keys. */
 export type $Set<VV extends O, Q extends O> = <R extends Q, C = unknown>(
-  fields: MapO<Omit<VV, StrKey<Q>>, UpdaterQHKT<R, R, VV, V<VV, Q>, C>, V<VV, Q>>,
-) => DeltaStages<Q, R, Q & ReplaceQ<R, VV, Q>, C> & LinStages<Q, R, Q & ReplaceQ<R, VV, Q>, C>
+  fields: SetFields<VV, R, C>,
+) => DeltaStages<SetOut<R, VV>, R, SetDoc<R, VV>, C> & LinStages<SetOut<R, VV>, R, SetDoc<R, VV>, C>
 
-export const $set: <VV extends O, Q extends O = O>() => $Set<VV, Q> =
-  <VV extends O, Q extends O = O>() =>
-  <R extends Q, C = unknown>(
-    fields: MapO<Omit<VV, StrKey<Q>>, UpdaterQHKT<R, R, VV, V<VV, Q>, C>, V<VV, Q>>,
-  ) =>
-    $setCore<Q, R, Q & ReplaceQ<R, VV, Q>, C>(setQ<VV, Q>()(fields))
+export const $set =
+  <VV extends O, Q extends O = O>(): $Set<VV, Q> =>
+  <R extends Q, C = unknown>(fields: SetFields<VV, R, C>) => {
+    const updater = set<VV>()<R, R, C>(fields)
+    return {
+      delta: $setDelta<R, SetDoc<R, VV>, C>(updater, $set1),
+      raw: $set1<SetOut<R, VV>, R, SetDoc<R, VV>, C>(updater),
+      lin: $set_<VV>()<R, C>(fields),
+    }
+  }
 
 export const $replaceWith = <T extends O, V extends O>(
   expr: Expr<V, T>,

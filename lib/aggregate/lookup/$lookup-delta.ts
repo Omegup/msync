@@ -14,7 +14,7 @@ import type {
   RORec,
   Rec,
   doc,
-  notArr,
+  rawItem,
 } from '../../../types'
 import { field, mergeExpr } from '../../expression/concat'
 import { $ifNull, eqTyped, ite } from '../../expression/logic'
@@ -26,8 +26,8 @@ import { literalsEqaul } from '../../utils/guard'
 import { map1 } from '../../utils/json'
 import { unsafe$set_, $simpleLookup_ } from '../mongo-stages'
 import { link } from '../prefix'
-import { unsafe$replaceWithEach, unsafe$replaceWithEach1 } from '../set/$replace-with-each'
-import { unsafe$replaceWithDelta } from '../set/$set-delta'
+import { $replaceWithEach, $replaceWithEach1 } from '../set/$replace-with-each'
+import { $replaceWithDelta } from '../set/$set-delta'
 import { $unwindDelta, type JoinId } from '../unwind'
 type s = string
 type Both<
@@ -44,16 +44,16 @@ export const $lookupDelta = <
   LE extends LQ & doc,
   RQ extends O,
   RE extends RQ & doc,
-  BRB extends UBefore<RQ>,
+  BRB extends Before<RQ>,
   RS extends UBefore<RQ>,
-  S extends notArr,
+  S extends rawItem,
   K1 extends s,
   KK2 extends s,
   N1 extends null = never,
   N2 extends null = never,
 >(
   { field1, field2 }: { field1: Field<LQ, S | N | Arr<S>>; field2: Field<RQ, S | N | Arr<S>> },
-  { coll, exec, input }: TStages<RS, UBefore<RQ>, BRB, Before<RE>>,
+  { coll, exec, input }: TStages<RS, Before<RQ>, BRB, Before<RE>>,
   k1: AsLiteral<K1>,
   k2: AsLiteral<Exclude<KK2, BA | K1>>,
   k: JoinId<K1, Exclude<KK2, BA | K1>>,
@@ -78,7 +78,7 @@ export const $lookupDelta = <
     )
   return link<Delta<LE>>()
     .with<unknown, Delta<Rec<K1, LE>>>(
-      unsafe$replaceWithDelta<LE, Rec<K1, LE>>(field<RORec<K1, LE>, LE>(map1(k1, root<LE>().expr()))),
+      $replaceWithDelta<LE, Rec<K1, LE>>(field<RORec<K1, LE>, LE>(map1(k1, root<LE>().expr()))),
     )
     .with<unknown, Delta<Rec<K1, LE>> & ABIds>(
       unsafe$set_<O, Delta<Rec<K1, LE>>, Delta<Rec<K1, LE>> & ABIds>(
@@ -120,17 +120,17 @@ export const $lookupDelta = <
         pipeline: link<RS>().with(input).with(exec).stages,
       }),
     )
-    .with<unknown, Delta<Rec<K1, LE> & Rec<K2, Arr<RE>>>>(
-      unsafe$replaceWithEach<Rec<K1, LE>, Rec<K1, LE> & Rec<K2, Arr<RE>>, Rec<'a' | 'b', Arr<BU>>>(
+    .with<unknown, Delta<Rec<K1, LE> & Rec<K2, Arr<BU>>>>(
+      $replaceWithEach<Rec<K1, LE>, Rec<K1, LE> & Rec<K2, Arr<BU>>, Rec<'a' | 'b', Arr<BU>>>(
         <K extends BA>(
           f: K,
         ): Expr<
-          (Rec<K1, LE> & Rec<K2, Arr<RE>>) | null,
+          (Rec<K1, LE> & Rec<K2, Arr<BU>>) | null,
           Delta<Rec<K1, LE>> & Rec<'a' | 'b', Arr<BU>>
         > => {
           type R = Delta<Rec<K1, LE>> & Rec<'a' | 'b', Arr<BU>>
           type Side = Rec<K1, LE> | null
-          type Row = (Rec<K1, LE> & Rec<K2, Arr<RE>>) | null
+          type Row = (Rec<K1, LE> & Rec<K2, Arr<BU>>) | null
           const joined = <S extends 'before' | 'after', A extends 'a' | 'b'>(
             side: S,
             arr: A,
@@ -147,9 +147,9 @@ export const $lookupDelta = <
                 nil,
               ),
               nil,
-              field<RORec<K1, LE> & RORec<K2, Arr<RE>>, Present>(
-                mergeExpr<RORec<K2, Arr<RE>>, RORec<K1, LE>, Present>(
-                  map1(k2, here.of<RORec<A, Arr<BU>>, A, 1>(arr).of<BU, 'before'>('before').expr()),
+              field<RORec<K1, LE> & RORec<K2, Arr<BU>>, Present>(
+                mergeExpr<RORec<K2, Arr<BU>>, RORec<K1, LE>, Present>(
+                  map1(k2, here.of<RORec<A, Arr<BU>>, A, 1>(arr).expr()),
                   map1(
                     k1,
                     here.of<RORec<S, Rec<K1, LE>>, S, 1>(side).of<RORec<K1, LE>, K1, 1>(k1).expr(),
@@ -162,16 +162,16 @@ export const $lookupDelta = <
         },
       ),
     )
-    .with<unknown, Delta<Rec<K1, LE | N1> & Rec<K2, Arr<RE>>>>(
+    .with<unknown, Delta<Rec<K1, LE | N1> & Rec<K2, Arr<BU>>>>(
       includeNull1 === null
-        ? unsafe$replaceWithEach1<Rec<K1, LE> & Rec<K2, Arr<RE>>, Rec<K1, LE | N1> & Rec<K2, Arr<RE>>>(
+        ? $replaceWithEach1<Rec<K1, LE> & Rec<K2, Arr<BU>>, Rec<K1, LE | N1> & Rec<K2, Arr<BU>>>(
             <Part extends BA>(
               part: Part,
             ): Expr<
-              (Rec<K1, LE | N1> & Rec<K2, Arr<RE>>) | null,
-              Delta<Rec<K1, LE> & Rec<K2, Arr<RE>>>
+              (Rec<K1, LE | N1> & Rec<K2, Arr<BU>>) | null,
+              Delta<Rec<K1, LE> & Rec<K2, Arr<BU>>>
             > => {
-              type R1 = Rec<K1, LE> & Rec<K2, Arr<RE>>
+              type R1 = Rec<K1, LE> & Rec<K2, Arr<BU>>
               type R = Delta<R1>
               const otherPart: Field<R, R1 | null> = root<R>().of(
                 part === 'after' ? 'before' : 'after',
@@ -182,12 +182,12 @@ export const $lookupDelta = <
               }
               const n1 = literalsEqaul<null, N1>(includeNull1).forward<NullK1>(nil)
               const expr: Expr<
-                (Rec<K1, LE | N1> & Rec<K2, Arr<RE>>) | null,
-                Delta<Rec<K1, LE> & Rec<K2, Arr<RE>>>
-              > = $ifNull<Rec<K1, LE | N1> & Rec<K2, Arr<RE>>, R, unknown>(
+                (Rec<K1, LE | N1> & Rec<K2, Arr<BU>>) | null,
+                Delta<Rec<K1, LE> & Rec<K2, Arr<BU>>>
+              > = $ifNull<Rec<K1, LE | N1> & Rec<K2, Arr<BU>>, R, unknown>(
                 root<R>().of(part).expr(),
-                field<RORec<K1, LE | N1> & RORec<K2, Arr<RE>>, R>(
-                  mergeExpr<RORec<K2, Arr<RE>>, RORec<K1, N1>, R>(
+                field<RORec<K1, LE | N1> & RORec<K2, Arr<BU>>, R>(
+                  mergeExpr<RORec<K2, Arr<BU>>, RORec<K1, N1>, R>(
                     map1(k2, (otherPart as Field<R, R1>).of(k2).expr()),
                     map1(k1, n1),
                   ),
@@ -196,7 +196,7 @@ export const $lookupDelta = <
               return expr
             },
           )
-        : link<Delta<Rec<K1, LE> & Rec<K2, Arr<RE>>>>().stages,
+        : link<Delta<Rec<K1, LE> & Rec<K2, Arr<BU>>>>().stages,
     )
     .with<unknown, Delta<Rec<K1, LE | N1> & Rec<K2, RE | N2> & ID>>(
       $unwindDelta<K1, LE, KK2, RE, N1, N2>(k1, k2, k, includeNull1, includeNull2),

@@ -5,6 +5,7 @@ import { $ifNull, eq, eqTyped, ite, not } from '../../expression/logic'
 import { ctx, Field, root } from '../../field'
 import type {
   BA,
+  Before,
   Deleted,
   DeletedFlags,
   Delta,
@@ -46,7 +47,7 @@ type Slot<X> = PreDelta<X> & ID
 type Key<X> = { readonly _id: s; readonly value: X }
 type Keyed<X> = O<Key<X>>
 type ManyIn<K1 extends s, T extends doc, K2 extends s, U extends doc, N1 extends null> = Delta<
-  Rec<K1, T | N1> & Rec<K2, Arr<U>>
+  Rec<K1, T | N1> & Rec<K2, Arr<Before<U>>>
 >
 /**
  * If `probe` is null, the root is `App<F, null>` and the result is null.
@@ -71,7 +72,7 @@ type DDelta<T> = PreDelta<T> & {
  * `L` is `{ _id: 'L' }`. `p1` is `{ _id: 'p1', n: 1 }`. `p1b` is `{ _id: 'p1', n: 2 }`.
  * Each item is stamped with its slot `_id` first. Before and after then match on that id.
  * `k === k1` stamps the document id, so `p1` → `p2` is one slot. `k === k2` stamps the item id.
- * A tuple uses `concat` in that order. The `k1` component is the document `_id`, the `k2` component is the item `_id`.
+ * A tuple uses `concat` in that order. Both components are envelope `_id`s: the delta `_id`, then the array item's `_id`.
  * An empty outer side is one entry with the document id, so it meets an item only when that item's slot id is the same.
  * `k === k2` is not padded: an empty side has no item id.
  * A `{}` value is the deleted side. The join writes `deleted` from that, not the slot.
@@ -164,7 +165,7 @@ const slotsMany = <
   ) => Expr<Arr<Keyed<U | Pad>>, ManyIn<K1, T, Exclude<KK2, K1 | BA>, U, N1>>,
 ): RawStages<
   unknown,
-  Delta<Rec<K1, T | N1> & Rec<Exclude<KK2, K1 | BA>, Arr<U>>>,
+  Delta<Rec<K1, T | N1> & Rec<Exclude<KK2, K1 | BA>, Arr<Before<U>>>>,
   Rec<K1, DDelta<T | null>> & Rec<Exclude<KK2, K1 | BA>, Arr<Slot<U | Pad | null>>>
 > => {
   type K2 = Exclude<KK2, K1 | BA>
@@ -174,25 +175,25 @@ const slotsMany = <
   type K2Delta = Slot<U | Pad | null>
   type Deltas = Pair<K1Delta, Arr<K2Delta>>
 
-  const emptyArr: Expr<Arr<U>, In> = array<U, In>()
+  const emptyArr: Expr<Arr<Before<U>>, In> = array<Before<U>, In>()
   const src: Field<In, In> = root<In>()
-  const k2Arr = (side: BA): Expr<Arr<U> | null, In> =>
-    src.of<In, BA>(side).of<Pair<T | N1, Arr<U>>, K2, null>(k2).expr()
-  const k2OrEmpty = (side: BA): Expr<Arr<U>, In> =>
-    $ifNull<Arr<U>, In, unknown>(k2Arr(side), emptyArr)
+  const k2Arr = (side: BA): Expr<Arr<Before<U>> | null, In> =>
+    src.of<In, BA>(side).of<Pair<T | N1, Arr<Before<U>>>, K2, null>(k2).expr()
+  const k2OrEmpty = (side: BA): Expr<Arr<Before<U>>, In> =>
+    $ifNull<Arr<Before<U>>, In, unknown>(k2Arr(side), emptyArr)
   const k1Id: Expr<s, In> = root<In>().of<In, '_id'>('_id').expr()
   const k1Delta: Expr<K1Delta, In> = field<K1Delta, In>({
     before: [
       'before',
       $ifNull<T | null, In, unknown>(
-        src.of<In, 'before'>('before').of<Pair<T | N1, Arr<U>>, K1, null>(k1).expr(),
+        src.of<In, 'before'>('before').of<Pair<T | N1, Arr<Before<U>>>, K1, null>(k1).expr(),
         nil,
       ),
     ],
     after: [
       'after',
       $ifNull<T | null, In, unknown>(
-        src.of<In, 'after'>('after').of<Pair<T | N1, Arr<U>>, K1, null>(k1).expr(),
+        src.of<In, 'after'>('after').of<Pair<T | N1, Arr<Before<U>>>, K1, null>(k1).expr(),
         nil,
       ),
     ],
@@ -204,19 +205,22 @@ const slotsMany = <
     return concat<In, C>(at(k[0]), val<s>(k[1]), at(k[2]))
   }
   const keyed = (side: BA): Expr<Arr<Keyed<U | Pad>>, In> => {
-    type Items = RORec<'items', Arr<U>>
-    const items = ctx<Arr<U>>()('items').expr()
+    type Items = RORec<'items', Arr<Before<U>>>
+    const items = ctx<Arr<Before<U>>>()('items').expr()
     return $let<Arr<Keyed<U | Pad>>, In, unknown, Items>(
       { items: ['items', k2OrEmpty(side)] },
       ite<Arr<Keyed<U | Pad>>, In, Items>(
-        eq<Arr<U>, In, Items>(items)(emptyArr),
+        eq<Arr<Before<U>>, In, Items>(items)(emptyArr),
         emptyOf(k1Id),
-        $map0<'b', U, Keyed<U | Pad>, In, Items>({
+        $map0<'b', Before<U>, Keyed<U | Pad>, In, Items>({
           input: items,
           as: 'b',
-          expr: field<Key<U | Pad>, In, RORec<'b', U> & Items>({
-            _id: ['_id', itemId<RORec<'b', U> & Items>(ctx<U>()('b').of<U, '_id'>('_id').expr())],
-            value: ['value', ctx<U>()('b').expr()],
+          expr: field<Key<U | Pad>, In, RORec<'b', Before<U>> & Items>({
+            _id: [
+              '_id',
+              itemId<RORec<'b', Before<U>> & Items>(ctx<Before<U>>()('b').of('_id').expr()),
+            ],
+            value: ['value', ctx<Before<U>>()('b').of('before').expr()],
           }),
         }),
       ),
@@ -239,18 +243,21 @@ const slotsMany = <
       before: ['before', valueOf('b')],
       after: [
         'after',
-        $ifNull(first<U | Pad, unknown, RORec<'b', Keyed<U | Pad>> & Vars>(
-          $map0<'a', Keyed<U | Pad>, U | Pad, unknown, RORec<'b', Keyed<U | Pad>> & Vars>({
-            input: filter<Keyed<U | Pad>, unknown, 'a', RORec<'b', Keyed<U | Pad>> & Vars>({
-              expr: bound('afterK'),
+        $ifNull(
+          first<U | Pad, unknown, RORec<'b', Keyed<U | Pad>> & Vars>(
+            $map0<'a', Keyed<U | Pad>, U | Pad, unknown, RORec<'b', Keyed<U | Pad>> & Vars>({
+              input: filter<Keyed<U | Pad>, unknown, 'a', RORec<'b', Keyed<U | Pad>> & Vars>({
+                expr: bound('afterK'),
+                as: 'a',
+                limit: val(1),
+                cond: eq<s, unknown, RORec<'a' | 'b', Keyed<U | Pad>> & Vars>(idOf('a'))(idOf('b')),
+              }),
               as: 'a',
-              limit: val(1),
-              cond: eq<s, unknown, RORec<'a' | 'b', Keyed<U | Pad>> & Vars>(idOf('a'))(idOf('b')),
+              expr: valueOf('a'),
             }),
-            as: 'a',
-            expr: valueOf('a'),
-          }),
-        ), nil),
+          ),
+          nil,
+        ),
       ],
     }),
   })
@@ -537,7 +544,7 @@ export const $unwindDelta = <
   includeNull2?: N2,
 ): RawStages<
   unknown,
-  Delta<Rec<K1, T | N1> & Rec<Exclude<KK2, K1 | BA>, Arr<U>>>,
+  Delta<Rec<K1, T | N1> & Rec<Exclude<KK2, K1 | BA>, Arr<Before<U>>>>,
   Delta<Rec<K1, T | N1> & Rec<Exclude<KK2, K1 | BA>, U | N2> & ID>
 > => {
   type K2 = Exclude<KK2, K1 | BA>
@@ -547,17 +554,12 @@ export const $unwindDelta = <
     emptyOf: (id: Expr<s, In>) => Expr<Arr<Keyed<U | Pad>>, In>,
     eq1: false | Equal<null, null, N1>,
     eq2: false | Equal<null, null, N2>,
-  ) => {
-    type Slots = Rec<K1, DDelta<T | null>> & Rec<K2, Arr<Slot<U | Pad | null>>>
-    type Unwound = Rec<K1, DDelta<T | null>> & Rec<K2, Slot<U | Pad | null>>
-    return link<In>()
-      .with<unknown, Slots>(slotsMany<K1, T, KK2, U, N1, Pad>(k1, k2, k, emptyOf))
-      .with<unknown, Unwound>(
-        $unwind_<Rec<K1, DDelta<T | null>>, K2, Slot<U | Pad | null>, never>(k2),
-      )
-      .with<unknown, Delta<Join | null>>(joinMany<K1, T, K2, U, N1, N2>(k1, k2, eq1, eq2))
-      .with<unknown, Delta<Join>>(matchDelta<Join>()).stages
-  }
+  ) =>
+    link<In>()
+      .with(slotsMany<K1, T, KK2, U, N1, Pad>(k1, k2, k, emptyOf))
+      .with($unwind_<Rec<K1, DDelta<T | null>>, K2, Slot<U | Pad | null>, never>(k2))
+      .with(joinMany<K1, T, K2, U, N1, N2>(k1, k2, eq1, eq2))
+      .with(matchDelta<Join>()).stages
   const run = <Pad extends O | never>(
     emptyOf: (id: Expr<s, In>) => Expr<Arr<Keyed<U | Pad>>, In>,
   ) =>
