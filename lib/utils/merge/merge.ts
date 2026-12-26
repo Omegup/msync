@@ -1,7 +1,7 @@
-import type { Frame, IteratorResult, HasJob, NextFrame } from '../../types'
+import type { Frame, IteratorResult, HasJob, NextFrame, Iterator } from '../../types'
 import { nextWinner } from './next-winner'
 import type { KEYS, Race, RaceWinner, SourceIteratorResults, SourceResults } from './types'
-import { patch, race, restart } from './utils'
+import { patch, race } from './utils'
 
 const makeSelect =
   <K extends KEYS, Result, Info extends Record<K, HasJob>>(
@@ -20,7 +20,7 @@ const makeContinuation =
     hooks?: {
       start?: (frame: Frame<Result, Info[K]>, result: IteratorResult<Result, Info[K]>) => void
     },
-  ) =>
+  ): Iterator<Result, SourceResults<K, Info>> =>
   () => {
     const { frame, key } = winner
     const result = frame.cont()
@@ -65,12 +65,6 @@ export const mergeIterators = <K extends KEYS, Result, Info extends Record<K, Ha
   const { sources, interrupt, select = race, hooks } = params
   // The main `IteratorResult` returned by `mergeItResults`.
   return {
-    stop: () => mergeIterators({ sources: restart(sources), interrupt, select, hooks }),
     next: select(sources).then(makeReiterate(sources, interrupt, hooks)),
-    clear: async () => {
-      for (const key in sources) {
-        await sources[key]?.clear()
-      }
-    },
   }
 }

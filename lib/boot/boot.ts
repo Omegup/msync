@@ -31,7 +31,6 @@ import { noop } from '../utils'
 import { asBefore } from '../utils/before'
 import { createIndex, ensureCollection, indexMap } from '../utils/db-indexes'
 import { log } from '../utils/log'
-import { addTeardown } from '../utils/tear-down'
 import { makeWatchStream } from '../watch'
 import type { Allowed, AllowedPick, Last, Teardown, TsData } from './boot-utils'
 import { actions } from './boot-utils'
@@ -94,15 +93,14 @@ const executes = <
       )
       indexMap.delete(snapshotCollection.collectionName)
     }
-    const clear = async () => Promise.all([dropSnapshot(), last.deleteOne({ _id: streamName })])
 
-    const withStop = (next: () => PromiseLike<FrameD>, tr?: () => Promise<void>): It => {
-      return addTeardown(() => ({ stop, next: next(), clear }), tr)
-    }
+    const withNext =
+      (next: () => PromiseLike<FrameD>): It =>
+      () => ({ next: next() })
     const nextData =
       (data: readonly Result2[], job?: object) =>
-      (next: () => Next, debug: string, tr?: () => Promise<void>): FrameD => ({
-        cont: withStop(next, tr),
+      (next: () => Next, debug: string): FrameD => ({
+        cont: withNext(next),
         data,
         info: { job, debug: `${streamName} on ${collection.collectionName}: ${debug}` },
       })
@@ -125,7 +123,7 @@ const executes = <
 
     // Step 0 : declare we are starting a job
     const step0 = () => Promise.resolve(next(step1, 'empty new collection'))
-    const stop: It = withStop(step0)
+    const start: It = withNext(step0)
 
     // Step 1 : empty new collection
     const step1 = async (): Next => {
@@ -303,9 +301,7 @@ const executes = <
         res,
         `db['${snapshotCollection.collectionName}'].deleteMany({ updated: true, after: null, before: null })`,
       )
-      return next(step4({ result: r, ts: lastTS?.ts, stream }), 'run the aggregation', () =>
-        stream.close(),
-      )
+      return next(step4({ result: r, ts: lastTS?.ts, stream }), 'run the aggregation')
     }
 
     type Res = {}
@@ -313,8 +309,13 @@ const executes = <
 
     // Step 4 : run the aggregation // idempotent
     const makeStream = (): Promise<C> => makeWatchStream(view, streamName)
+    type Step4 = {
+      result: AggregateCommand<'out'>
+      ts?: Timestamp | undefined
+      stream: C
+    }
     const step4 =
-      ({ result, ts, stream }: { result: AggregateCommand<'out'>; ts?: Timestamp | undefined; stream: C }) =>
+      ({ result, ts, stream }: Step4) =>
       async (): Next => {
         const start = Date.now()
         // await snapshotCollection.updateMany({ before: null }, { $set: { before: null } })
@@ -421,17 +422,17 @@ const executes = <
     const step8 = (l: L): FrameD => {
       return nextData(l.aggResult.cursor.firstBatch)(
         () =>
-          l.nextRes.then(doc =>
-            doc
-              ? next(step3({ _id: streamName, ts: l.ts }), 'restart')
-              : step8({ ...l, nextRes: l.stream.tryNext() }),
-          ),
+          l.nextRes.then(async doc => {
+            if (!doc) return step8({ ...l, nextRes: l.stream.tryNext() })
+            await l.stream.close()
+            return next(step3({ _id: streamName, ts: l.ts }), 'restart')
+          }),
         'wait for change',
       )
     }
     return skip
-      ? withStop(() => Promise.resolve(next(step3(null), 'clone into new collection')))
-      : stop
+      ? withNext(() => Promise.resolve(next(step3(null), 'clone into new collection')))
+      : start
   }
   const hasBefore = root<UDelta<T>>().of('before').has($ne<T | N>(null))
   return {

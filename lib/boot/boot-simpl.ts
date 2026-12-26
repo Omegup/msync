@@ -1,5 +1,18 @@
 import crypto from 'crypto'
-import type { Document, Exclude, N, O, O2, O3, OPickD, RORec, StrKey, Timestamp, View, WatchStream } from '../../types'
+import type {
+  Document,
+  Exclude,
+  N,
+  O,
+  O2,
+  O3,
+  OPickD,
+  RORec,
+  StrKey,
+  Timestamp,
+  View,
+  WatchStream,
+} from '../../types'
 import { driver } from '../driver'
 import type { ConstHKT, HKT, I, IdHKT } from '../../types/hkt'
 import { $match_, $project_ } from '../aggregate/mongo-stages'
@@ -23,7 +36,6 @@ import type {
 import { log } from '../utils'
 import { createIndex, ensureCollection } from '../utils/db-indexes'
 import { mapExactToObject, spread } from '../utils/map-object'
-import { addTeardown } from '../utils/tear-down'
 import { makeWatchStream } from '../watch'
 import { streamNames } from './boot'
 import { actions, type Last, type Teardown, type TsData } from './boot-utils'
@@ -82,7 +94,10 @@ const executes = <
 
   const stages = (lastTS: { _id: string; ts: Timestamp } | null) => {
     const hardQuery: Query<V> | undefined = $and(
-      lastTS && root<Model>().of('touchedAt').has($gteTs(previous(lastTS.ts))),
+      lastTS &&
+        root<Model>()
+          .of('touchedAt')
+          .has($gteTs(previous(lastTS.ts))),
       hardMatch,
       notDeleted,
       match && $expr(match),
@@ -98,12 +113,11 @@ const executes = <
     type It = Iterator<readonly Result2[], W>
     type FrameD = Frame<readonly Result2[], W>
     type Next = Promise<FrameD>
-    const clear = async () => {}
-    const withStop = (next: () => PromiseLike<FrameD>, tr?: () => Promise<void>): It => {
-      return addTeardown(() => ({ stop, next: next(), clear }), tr)
-    }
-    const next = (next: () => Next, debug: string, tr?: () => Promise<void>): FrameD => ({
-      cont: withStop(next, tr),
+    const withNext =
+      (next: () => PromiseLike<FrameD>): It =>
+      () => ({ next: next() })
+    const next = (next: () => Next, debug: string): FrameD => ({
+      cont: withNext(next),
       data: [],
       info: { job, debug },
     })
@@ -125,7 +139,7 @@ const executes = <
 
     // Step 0 : declare we are starting a job
     const step0 = () => Promise.resolve(next(step1, 'get last update'))
-    const stop: It = withStop(step0)
+    const start: It = withNext(step0)
 
     // Step 1 : get last update
     const step1 = async (): Next => {
@@ -173,7 +187,7 @@ const executes = <
         }
         if (exists && !same) await handleTeardown(exists)
         return {
-          cont: withStop(async () => {
+          cont: withNext(async () => {
             await new Promise(resolve => setTimeout(resolve, 1000))
             return next(step4(same), 'clone into new collection')
           }),
@@ -200,7 +214,6 @@ const executes = <
       return next(
         step7({ aggResult, ts: aggResult.cursor.atClusterTime, stream, nextRes }),
         'update __last',
-        () => stream.close(),
       )
     }
 
@@ -221,16 +234,16 @@ const executes = <
       return {
         data: l.aggResult.cursor.firstBatch,
         info: { job: undefined, debug: 'wait for change' },
-        cont: withStop(() =>
-          l.nextRes.then(doc =>
-            doc
-              ? next(step4({ _id: streamName, ts: l.ts }), 'restart')
-              : step8({ ...l, nextRes: l.stream.tryNext() }),
-          ),
+        cont: withNext(() =>
+          l.nextRes.then(async doc => {
+            if (!doc) return step8({ ...l, nextRes: l.stream.tryNext() })
+            await l.stream.close()
+            return next(step4({ _id: streamName, ts: l.ts }), 'restart')
+          }),
         ),
       }
     }
-    return stop
+    return start
   }
   return {
     out: run,

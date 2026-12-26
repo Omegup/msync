@@ -201,8 +201,8 @@ const register = <V extends O>(
   if (!m) watchers.set(ns, (m = new Map()))
   const id = crypto.randomUUID()
   const rem = () => {
-    m!.delete(id)
-    if (m!.size === 0) watchers.delete(ns)
+    // when already removed, `ns` may hold a newer map with other watchers: leave it alone
+    if (m!.delete(id) && m!.size === 0) watchers.delete(ns)
   }
   m.set(id, { cb, keys, match, rem })
   if (!running) {
@@ -236,7 +236,7 @@ export const makeWatchStream = async <V extends Model, K extends StrKey<V>>(
   const projection: PRRec<K, 1> & {deletedAt: 1} = { ...(p ? mapExactToObject<RORec<K, 1>, IdHKT, ConstHKT<1>>(p, v => v) : {}), deletedAt: 1 }
 
   let notify = makePromise<OplogEntry | null>()
-  register(collection, p ? Object.keys(projection) : null, m, doc => {
+  const unregister = register(collection, p ? Object.keys(projection) : null, m, doc => {
     log(streamName, 'change detected', doc)
     notify.resolve(doc)
   })
@@ -250,6 +250,6 @@ export const makeWatchStream = async <V extends Model, K extends StrKey<V>>(
       log(streamName, 'stable past took', Date.now() - start)
       return doc ?? {}
     },
-    close: async () => {},
+    close: async () => unregister(),
   }
 }

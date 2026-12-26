@@ -33,7 +33,7 @@ const runCont = async <T, Info>(
   cb?: (info: Info) => void | boolean,
 ): Promise<never> => {
   while (true) {
-    const { next, stop: _, clear } = it()
+    const { next } = it()
     const res = await next.then(
       next => ({ ok: true, next }) as const,
       err => ({ ok: false, err }) as const,
@@ -43,10 +43,7 @@ const runCont = async <T, Info>(
       process.exit(1)
     }
     const { cont, info } = res.next
-    if (cb?.(info)) {
-      await clear()
-      throw new Error('Machine stopped')
-    }
+    cb?.(info)
     it = cont
   }
 }
