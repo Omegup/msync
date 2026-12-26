@@ -31,6 +31,7 @@ import { noop } from '../utils'
 import { asBefore } from '../utils/before'
 import { createIndex, ensureCollection, indexMap } from '../utils/db-indexes'
 import { log } from '../utils/log'
+import { fromPromise } from '../utils/once'
 import { makeWatchStream } from '../watch'
 import type { Allowed, AllowedPick, Last, Teardown, TsData } from './boot-utils'
 import { actions } from './boot-utils'
@@ -96,7 +97,7 @@ const executes = <
 
     const withNext =
       (next: () => PromiseLike<FrameD>): It =>
-      () => ({ next: next() })
+      () => ({ next: fromPromise(next()) })
     const nextData =
       (data: readonly Result2[], job?: object) =>
       (next: () => Next, debug: string): FrameD => ({

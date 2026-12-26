@@ -1,5 +1,6 @@
-import type { Iterator, HasJob } from './types'
+import type { Frame, Iterator, HasJob } from './types'
 import { firstWorksMerge } from './utils/merge/combiners'
+import type { Settled } from './utils/once'
 
 export class Machine<Result = unknown> {
   private sources: Iterator<Result, HasJob>[]
@@ -34,15 +35,12 @@ const runCont = async <T, Info>(
 ): Promise<never> => {
   while (true) {
     const { next } = it()
-    const res = await next.then(
-      next => ({ ok: true, next }) as const,
-      err => ({ ok: false, err }) as const,
-    )
+    const res = await new Promise<Settled<Frame<T, Info>>>(resolve => next.once(resolve))
     if (!res.ok) {
-      console.error(res.err)
+      console.error(res.error)
       process.exit(1)
     }
-    const { cont, info } = res.next
+    const { cont, info } = res.value
     cb?.(info)
     it = cont
   }

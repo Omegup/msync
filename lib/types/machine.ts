@@ -1,9 +1,11 @@
+import type { Once } from '../utils/once'
+
 // first emission means every descendent is done first aggregation
 
 export type HasJob = { job: object | undefined }
 export type Runner<T, Info extends HasJob> = Iterator<T, Info>
 
-export type NextFrame<T, Info> = PromiseLike<Frame<T, Info>>
+export type NextFrame<T, Info> = Once<Frame<T, Info>>
 
 export type Frame<T, Info> = {
   data: T

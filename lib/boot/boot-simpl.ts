@@ -36,6 +36,7 @@ import type {
 import { log } from '../utils'
 import { createIndex, ensureCollection } from '../utils/db-indexes'
 import { mapExactToObject, spread } from '../utils/map-object'
+import { fromPromise } from '../utils/once'
 import { makeWatchStream } from '../watch'
 import { streamNames } from './boot'
 import { actions, type Last, type Teardown, type TsData } from './boot-utils'
@@ -115,7 +116,7 @@ const executes = <
     type Next = Promise<FrameD>
     const withNext =
       (next: () => PromiseLike<FrameD>): It =>
-      () => ({ next: next() })
+      () => ({ next: fromPromise(next()) })
     const next = (next: () => Next, debug: string): FrameD => ({
       cont: withNext(next),
       data: [],

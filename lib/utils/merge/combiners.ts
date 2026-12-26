@@ -28,7 +28,7 @@ export const firstWorksMerge = <Result, Info extends HasJob, Arr extends Iterato
             clearTimeout(timeout)
             timeout = null
           }
-          result.next.then(() => {
+          result.next.once(() => {
             if (!frame.info.job) return
             if (!state.steady) {
               if (timeout !== null) clearTimeout(timeout)

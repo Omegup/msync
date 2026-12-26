@@ -1,4 +1,5 @@
 import type { Frame, IteratorResult, HasJob, NextFrame, Iterator } from '../../types'
+import { mapOnce } from '../once'
 import { nextWinner } from './next-winner'
 import type { KEYS, Race, RaceWinner, SourceIteratorResults, SourceResults } from './types'
 import { patch, race } from './utils'
@@ -65,6 +66,6 @@ export const mergeIterators = <K extends KEYS, Result, Info extends Record<K, Ha
   const { sources, interrupt, select = race, hooks } = params
   // The main `IteratorResult` returned by `mergeItResults`.
   return {
-    next: select(sources).then(makeReiterate(sources, interrupt, hooks)),
+    next: mapOnce(select(sources), makeReiterate(sources, interrupt, hooks)),
   }
 }

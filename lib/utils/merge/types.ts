@@ -1,4 +1,5 @@
 import type { Frame, IteratorResult, HasJob } from '../../types'
+import type { Once } from '../once'
 
 export type KEYS = string
 export type SourceIteratorResults<K extends KEYS, Result, Info extends Record<K, unknown>> = {
@@ -21,4 +22,4 @@ export type RaceWinner<K extends KEYS, Result, Info extends Record<K, unknown>> 
 
 export type Race<K extends KEYS, Result, Info extends Record<K, HasJob>> = (
   arg: SourceIteratorResults<K, Result, Info>,
-) => PromiseLike<RaceWinner<K, Result, Info>>
+) => Once<RaceWinner<K, Result, Info>>
